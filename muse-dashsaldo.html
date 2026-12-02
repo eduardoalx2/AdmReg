@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dash Saldos — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Dash Saldos (espelho de /dashsaldo.html)</h1>
+
+        <div id="msg-box" class="alert alert-info">Carregando dados de saldos...</div>
+
+        <div class="box">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="f-igreja">Igreja (código ou nome)</label>
+                    <input id="f-igreja" type="text" placeholder="Ex.: 4016 ou Central">
+                </div>
+                <div class="field">
+                    <label for="f-comp">Competência</label>
+                    <select id="f-comp">
+                        <option value="TODOS">TODAS AS COMPETÊNCIAS</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="f-status">Status</label>
+                    <select id="f-status">
+                        <option value="">Todos</option>
+                        <option value="Entregue">Entregue</option>
+                        <option value="Aguardando">Aguardando</option>
+                        <option value="Pendente">Pendente</option>
+                        <option value="NAO_ENTREGUE">Apenas Pendentes / Aguardando</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <div class="actions-row" style="margin-top:0;">
+                        <button type="button" id="btn-filtrar" class="btn-primary">Filtrar</button>
+                        <button type="button" id="btn-limpar">Limpar</button>
+                        <button type="button" id="btn-recarregar">Recarregar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="kpi-bar" id="kpi-bar"></div>
+
+        <div class="pagination" id="pg-top"></div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Igreja</th>
+                        <th>Competência</th>
+                        <th>Status</th>
+                        <th class="num">Entr. Taxadas</th>
+                        <th class="num">Missões</th>
+                        <th class="num">Total Entradas</th>
+                        <th class="num">Saldo Banco</th>
+                        <th class="num">Saldo Dinheiro</th>
+                        <th class="num">Saldo Total</th>
+                        <th class="num">S. Ceia</th>
+                        <th class="num">Batismos</th>
+                        <th class="num">Células</th>
+                        <th>Registro</th>
+                        <th>Saldo Informado</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-saldos">
+                    <tr><td colspan="14">Carregando...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pagination" id="pg-bottom"></div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    updateUrlParams,
+    toYYYYMM,
+    fmtBRL,
+    parseNum,
+    escHtml,
+    labelToChave,
+    formatCompetenciaLabel,
+    normalizeChurchKey,
+    extractChurchCode,
+    matchChurchFilter,
+    calcLimitePendencias,
+    getMesEmPrazo,
+    renderPagination
+} from './js/muse-core.js';
+import { collection, getDocs, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-dashsaldo.html',
+    sourcePage: 'dashsaldo.html',
+    requiredPerms: null
+});
+
+if (userInfo) {
+    const msgBox = document.getElementById('msg-box');
+    const fIgreja = document.getElementById('f-igreja');
+    const fComp = document.getElementById('f-comp');
+    const fStatus = document.getElementById('f-status');
+
+    const userIgrejaLock = (userInfo.igrejaNome || '').trim();
+    if (userIgrejaLock) {
+        fIgreja.value = userIgrejaLock;
+        fIgreja.disabled = true;
+    }
+
+    let masterChurches = new Map(); // normKey -> displayLabel
+    let rawSaldos = [];
+    let saldoInformadoMap = new Map(); // docId -> boolean
+    let competencias = [];
+    let currentPage = 1;
+    const PAGE_SIZE = 50;
+
+    function getComp(s) {
+        if (s.periodoChave) {
+            const c = toYYYYMM(s.periodoChave);
+            if (c) return c;
+        }
+        return labelToChave(s.periodo || s.periodoLabel || '') || 'S/D';
+    }
+
+    function makeInformadoKey(churchLabel, comp) {
+        const cod = (extractChurchCode(churchLabel) || '0000').padStart(4, '0');
+        return `${cod}_${comp}`;
+    }
+
+    async function carregarTudo() {
+        msgBox.className = 'alert alert-info';
+        msgBox.textContent = 'Carregando igrejas, saldos_virada e saldo_informado...';
+
+        const [snapIg, snapSaldos, snapInf] = await Promise.all([
+            getDocs(collection(db, 'igrejas')),
+            getDocs(collection(db, 'saldos_virada')),
+            getDocs(collection(db, 'saldo_informado'))
+        ]);
+
+        masterChurches = new Map();
+        snapIg.forEach(d => {
+            const ig = d.data();
+            const label = `${ig.codigo || ''} - ${ig.nome || ''}`.trim();
+            masterChurches.set(normalizeChurchKey(label), label);
+        });
+
+        rawSaldos = [];
+        const compSet = new Set();
+        const limitePadrao = calcLimitePendencias();
+        compSet.add(limitePadrao);
+
+        snapSaldos.forEach(d => {
+            const s = { id: d.id, ...d.data() };
+            const label = s.igrejaFormatada || `${s.igrejaCodigo || ''} - ${s.igrejaNome || ''}`.trim();
+            const norm = normalizeChurchKey(label);
+            if (norm && !masterChurches.has(norm)) {
+                masterChurches.set(norm, label);
+            }
+            const comp = getComp(s);
+            if (comp && comp !== 'S/D') compSet.add(comp);
+            rawSaldos.push({ ...s, _label: label, _norm: norm, _comp: comp });
+        });
+
+        saldoInformadoMap = new Map();
+        snapInf.forEach(d => {
+            saldoInformadoMap.set(d.id, Boolean(d.data().informado));
+        });
+
+        competencias = Array.from(compSet).sort((a, b) => b.localeCompare(a));
+
+        // Popular select de competência
+        const params = getUrlParams();
+        const urlComp = params.mes
+            ? (params.mes.toUpperCase() === 'TODOS' ? 'TODOS' : (toYYYYMM(params.mes) || limitePadrao))
+            : limitePadrao;
+
+        fComp.innerHTML = '<option value="TODOS">TODAS AS COMPETÊNCIAS</option>' +
+            competencias.map(c => `<option value="${escHtml(c)}">${escHtml(formatCompetenciaLabel(c))} (${escHtml(c)})</option>`).join('');
+
+        if (urlComp !== 'TODOS' && !competencias.includes(urlComp)) {
+            const opt = document.createElement('option');
+            opt.value = urlComp;
+            opt.textContent = `${formatCompetenciaLabel(urlComp)} (${urlComp})`;
+            fComp.appendChild(opt);
+        }
+        fComp.value = urlComp;
+
+        if (!userIgrejaLock && params.igreja) {
+            fIgreja.value = params.igreja;
+        }
+        if (params.status) {
+            fStatus.value = params.status;
+        }
+
+        msgBox.className = 'alert alert-ok';
+        msgBox.textContent = `Dados carregados: ${masterChurches.size} igrejas e ${rawSaldos.length} lançamentos de saldo.`;
+        render();
+    }
+
+    function buildRows() {
+        const compSel = fComp.value;
+        const igFilter = fIgreja.value.trim();
+        const statusFilter = fStatus.value;
+        const mesEmPrazo = getMesEmPrazo();
+
+        let rows = [];
+        let countEntregue = 0;
+        let countAguardando = 0;
+        let countPendente = 0;
+        let somaTotal = 0;
+
+        if (compSel === 'TODOS') {
+            // Todos os lançamentos entregues
+            const entreguesSet = new Set();
+            for (const s of rawSaldos) {
+                entreguesSet.add(`${s._norm}__${s._comp}`);
+                if (!matchChurchFilter(igFilter, s.igrejaCodigo || extractChurchCode(s._label), s.igrejaNome, s._label)) continue;
+                countEntregue++;
+                somaTotal += parseNum(s.saldoTotal);
+                rows.push({ status: 'Entregue', label: s._label, comp: s._comp, data: s });
+            }
+            // Cruza competências x igrejas para faltantes
+            for (const c of competencias) {
+                for (const [norm, label] of masterChurches.entries()) {
+                    if (entreguesSet.has(`${norm}__${c}`)) continue;
+                    if (!matchChurchFilter(igFilter, extractChurchCode(label), label, label)) continue;
+                    const st = (mesEmPrazo && c === mesEmPrazo) ? 'Aguardando' : 'Pendente';
+                    if (st === 'Aguardando') countAguardando++; else countPendente++;
+                    rows.push({ status: st, label, comp: c, data: null });
+                }
+            }
+        } else {
+            const porIgreja = new Map();
+            for (const s of rawSaldos) {
+                if (s._comp !== compSel) continue;
+                if (!porIgreja.has(s._norm)) porIgreja.set(s._norm, []);
+                porIgreja.get(s._norm).push(s);
+            }
+            for (const [norm, label] of masterChurches.entries()) {
+                if (!matchChurchFilter(igFilter, extractChurchCode(label), label, label)) continue;
+                const lista = porIgreja.get(norm);
+                if (lista && lista.length > 0) {
+                    for (const s of lista) {
+                        countEntregue++;
+                        somaTotal += parseNum(s.saldoTotal);
+                        rows.push({ status: 'Entregue', label: s._label, comp: compSel, data: s });
+                    }
+                } else {
+                    const st = (mesEmPrazo && compSel === mesEmPrazo) ? 'Aguardando' : 'Pendente';
+                    if (st === 'Aguardando') countAguardando++; else countPendente++;
+                    rows.push({ status: st, label, comp: compSel, data: null });
+                }
+            }
+        }
+
+        // Filtro de status (mantendo KPIs como dashsaldo.html)
+        if (statusFilter === 'NAO_ENTREGUE') {
+            rows = rows.filter(r => r.status !== 'Entregue');
+        } else if (statusFilter) {
+            rows = rows.filter(r => r.status === statusFilter);
+        }
+
+        const ordemSt = { Entregue: 0, Aguardando: 1, Pendente: 2 };
+        rows.sort((a, b) => {
+            if (ordemSt[a.status] !== ordemSt[b.status]) return ordemSt[a.status] - ordemSt[b.status];
+            if (a.comp !== b.comp) return b.comp.localeCompare(a.comp);
+            return a.label.localeCompare(b.label, 'pt-BR', { numeric: true });
+        });
+
+        return { rows, countEntregue, countAguardando, countPendente, somaTotal };
+    }
+
+    function render() {
+        const { rows, countEntregue, countAguardando, countPendente, somaTotal } = buildRows();
+
+        document.getElementById('kpi-bar').innerHTML = `
+            <div class="kpi-item"><div class="kpi-label">Total Igrejas</div><div class="kpi-val">${masterChurches.size}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Entregues</div><div class="kpi-val">${countEntregue}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Aguardando</div><div class="kpi-val">${countAguardando}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Pendentes</div><div class="kpi-val">${countPendente}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Soma Saldo Total</div><div class="kpi-val">${fmtBRL(somaTotal)}</div></div>
+        `;
+
+        const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const slice = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+        const tbody = document.getElementById('tbody-saldos');
+        if (slice.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="14">Nenhum registro encontrado para os filtros aplicados.</td></tr>';
+        } else {
+            tbody.innerHTML = slice.map(r => {
+                const s = r.data;
+                const badgeCls = r.status === 'Entregue' ? 'badge-ok' : (r.status === 'Aguardando' ? 'badge-info' : 'badge-err');
+                const canInf = r.status === 'Entregue' && /^\d{4}-\d{2}$/.test(r.comp);
+                const infKey = canInf ? makeInformadoKey(r.label, r.comp) : '';
+                const isInf = canInf ? Boolean(saldoInformadoMap.get(infKey)) : false;
+
+                return `
+                    <tr>
+                        <td><strong>${escHtml(r.label)}</strong></td>
+                        <td class="nowrap">${escHtml(formatCompetenciaLabel(r.comp))}</td>
+                        <td><span class="badge ${badgeCls}">${escHtml(r.status)}</span></td>
+                        <td class="num">${s ? fmtBRL(s.entradasTaxadas) : '—'}</td>
+                        <td class="num">${s ? fmtBRL(s.missoes) : '—'}</td>
+                        <td class="num">${s ? fmtBRL(s.totalEntradas) : '—'}</td>
+                        <td class="num">${s ? fmtBRL(s.saldoBanco) : '—'}</td>
+                        <td class="num">${s ? fmtBRL(s.saldoDinheiro) : '—'}</td>
+                        <td class="num"><strong>${s ? fmtBRL(s.saldoTotal) : '—'}</strong></td>
+                        <td class="num">${s ? (s.santaCeia ?? 0) : '—'}</td>
+                        <td class="num">${s ? (s.batismos ?? 0) : '—'}</td>
+                        <td class="num">${s ? (s.celulas ?? 0) : '—'}</td>
+                        <td class="nowrap">${s ? escHtml(s.dataHoraRegistro || '') : '—'}</td>
+                        <td class="nowrap">
+                            ${canInf ? `<button type="button" class="btn-sm ${isInf ? 'btn-ok' : ''}" data-inf-key="${escHtml(infKey)}" data-inf-igreja="${escHtml(r.label)}" data-inf-comp="${escHtml(r.comp)}">${isInf ? 'Informado (Sim)' : 'Marcar Informado'}</button>` : '—'}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        const onPageChange = (p) => { currentPage = p; render(); };
+        renderPagination(document.getElementById('pg-top'), { page: currentPage, totalItems: rows.length, pageSize: PAGE_SIZE, onChange: onPageChange });
+        renderPagination(document.getElementById('pg-bottom'), { page: currentPage, totalItems: rows.length, pageSize: PAGE_SIZE, onChange: onPageChange });
+    }
+
+    document.getElementById('tbody-saldos').addEventListener('click', async (e) => {
+        const btn = e.target.closest('button[data-inf-key]');
+        if (!btn) return;
+        const key = btn.dataset.infKey;
+        const igreja = btn.dataset.infIgreja;
+        const comp = btn.dataset.infComp;
+        const novoEstado = !Boolean(saldoInformadoMap.get(key));
+        btn.disabled = true;
+        try {
+            await setDoc(doc(db, 'saldo_informado', key), {
+                igreja,
+                competencia: comp,
+                informado: novoEstado,
+                atualizadoEm: new Date().toISOString()
+            }, { merge: true });
+            saldoInformadoMap.set(key, novoEstado);
+            render();
+        } catch (err) {
+            alert('Erro ao atualizar saldo_informado: ' + err.message);
+            btn.disabled = false;
+        }
+    });
+
+    function aplicarFiltros() {
+        currentPage = 1;
+        updateUrlParams({
+            igreja: userIgrejaLock ? '' : fIgreja.value.trim(),
+            mes: fComp.value,
+            status: fStatus.value
+        });
+        render();
+    }
+
+    document.getElementById('btn-filtrar').addEventListener('click', aplicarFiltros);
+    fComp.addEventListener('change', aplicarFiltros);
+    fStatus.addEventListener('change', aplicarFiltros);
+    fIgreja.addEventListener('keydown', e => { if (e.key === 'Enter') aplicarFiltros(); });
+
+    document.getElementById('btn-limpar').addEventListener('click', () => {
+        if (!userIgrejaLock) fIgreja.value = '';
+        fComp.value = calcLimitePendencias();
+        fStatus.value = '';
+        aplicarFiltros();
+    });
+
+    document.getElementById('btn-recarregar').addEventListener('click', carregarTudo);
+
+    await carregarTudo();
+}
+</script>
+</body>
+</html>

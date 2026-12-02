@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerenciar Recibos — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Gerenciar Recibos (espelho de /editarrecibos.html)</h1>
+
+        <div id="msg-box" class="alert alert-info">Carregando recibos...</div>
+
+        <!-- Painel de edição inline -->
+        <div id="edit-panel" class="box hidden">
+            <h2 style="margin-top:0;">Editar Recibo</h2>
+            <p id="edit-info" class="muted"></p>
+            <form id="form-edit">
+                <input type="hidden" id="edit-id">
+                <div class="form-grid">
+                    <div class="field"><label for="e-ref">Referência (AAAA-MM)</label><input id="e-ref" type="month" required></div>
+                    <div class="field"><label for="e-emissao">Data Emissão</label><input id="e-emissao" type="date" required></div>
+                    <div class="field"><label for="e-entradas">Subtotal Entradas (R$)</label><input id="e-entradas" type="number" step="0.01" min="0" required></div>
+                    <div class="field"><label for="e-regional">Taxa Regional 4% (R$)</label><input id="e-regional" type="number" step="0.01" min="0" required></div>
+                    <div class="field"><label for="e-coord">Taxa Coordenadoria (R$)</label><input id="e-coord" type="number" step="0.01" min="0" required></div>
+                    <div class="field"><label for="e-seguros">Seguros (Qtd)</label><input id="e-seguros" type="number" step="1" min="0" required></div>
+                    <div class="field"><label for="e-outros-desc">Outros (Descrição)</label><input id="e-outros-desc" type="text"></div>
+                    <div class="field"><label for="e-outros-val">Outros (Valor R$)</label><input id="e-outros-val" type="number" step="0.01" min="0" required></div>
+                    <div class="field"><label for="e-total">Total Recalculado (auto)</label><input id="e-total" type="text" readonly></div>
+                </div>
+                <div class="actions-row">
+                    <button type="submit" id="btn-salvar-edicao" class="btn-ok">Salvar Alterações</button>
+                    <button type="button" id="btn-cancelar-edicao">Cancelar</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Confirmação de exclusão inline -->
+        <div id="delete-panel" class="alert alert-warn hidden">
+            <div id="delete-info"></div>
+            <div class="actions-row">
+                <button type="button" id="btn-confirmar-exclusao" class="btn-danger">Confirmar Exclusão (e Cancelar Número)</button>
+                <button type="button" id="btn-cancelar-exclusao">Cancelar</button>
+            </div>
+        </div>
+
+        <div class="box">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="f-busca">Buscar (Nº Recibo, Igreja ou Pastor)</label>
+                    <input id="f-busca" type="text" placeholder="Ex.: 4016.2611.01">
+                </div>
+                <div class="field">
+                    <label for="f-igreja">Igreja (código ou nome)</label>
+                    <input id="f-igreja" type="text" placeholder="Ex.: 4016">
+                </div>
+                <div class="field">
+                    <label for="f-ref">Referência (MM/AAAA)</label>
+                    <select id="f-ref"><option value="">Todas as referências</option></select>
+                </div>
+                <div class="field">
+                    <label for="f-emissao">Mês de Emissão (MM/AAAA)</label>
+                    <select id="f-emissao"><option value="">Todos os meses</option></select>
+                </div>
+                <div class="field">
+                    <label for="f-ordem">Ordenação</label>
+                    <select id="f-ordem">
+                        <option value="recentes">Mais recentes</option>
+                        <option value="maior_valor">Maior valor</option>
+                        <option value="menor_valor">Menor valor</option>
+                        <option value="alfabetica">Igreja (A–Z)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="actions-row">
+                <button type="button" id="btn-filtrar" class="btn-primary">Filtrar</button>
+                <button type="button" id="btn-limpar">Limpar</button>
+                <button type="button" id="btn-recarregar">Recarregar</button>
+                <a href="muse-recibos.html" class="btn">+ Emitir Novo Recibo</a>
+            </div>
+        </div>
+
+        <div class="kpi-bar" id="kpi-bar"></div>
+        <div class="pagination" id="pg-top"></div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nº Recibo</th>
+                        <th>Emissão</th>
+                        <th>Referência</th>
+                        <th>Igreja</th>
+                        <th>Pastor</th>
+                        <th class="num">Entradas</th>
+                        <th class="num">Taxa 4%</th>
+                        <th class="num">Coord.</th>
+                        <th class="num">Seguros</th>
+                        <th>Outros Desc.</th>
+                        <th class="num">Outros R$</th>
+                        <th class="num">Total</th>
+                        <th>Status</th>
+                        <th>PDF / Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-recibos">
+                    <tr><td colspan="14">Carregando...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pagination" id="pg-bottom"></div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    updateUrlParams,
+    toMMYYYY,
+    toYYYYMM,
+    isoToBR,
+    brToISO,
+    fmtBRL,
+    parseNum,
+    escHtml,
+    matchChurchFilter,
+    extractChurchCode,
+    calcularCodigosLegados,
+    getCodigoReciboExibicao,
+    renderPagination
+} from './js/muse-core.js';
+import { registrarLog } from './js/logger.js';
+import { cancelarNumeroRecibo } from './js/numeracao_recibos.js';
+import { collection, getDocs, doc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-editarrecibos.html',
+    sourcePage: 'editarrecibos.html',
+    requiredPerms: ['admin', 'secretario', 'superintendente', 'gerenciar_recibos']
+});
+
+if (userInfo) {
+    const msgBox = document.getElementById('msg-box');
+    const fBusca = document.getElementById('f-busca');
+    const fIgreja = document.getElementById('f-igreja');
+    const fRef = document.getElementById('f-ref');
+    const fEmissao = document.getElementById('f-emissao');
+    const fOrdem = document.getElementById('f-ordem');
+
+    const userIgrejaLock = (userInfo.igrejaNome || '').trim();
+    if (userIgrejaLock) {
+        fIgreja.value = userIgrejaLock;
+        fIgreja.disabled = true;
+    }
+
+    let todosRecibos = [];
+    let currentPage = 1;
+    const PAGE_SIZE = 20;
+    let pendingDeleteId = null;
+
+    function mesEmissaoDe(r) {
+        if (r.dataEmissao && r.dataEmissao.includes('/')) {
+            const p = r.dataEmissao.split('/');
+            if (p.length === 3) return `${p[1].padStart(2, '0')}/${p[2]}`;
+        }
+        return '';
+    }
+
+    async function carregarRecibos() {
+        msgBox.className = 'alert alert-info';
+        msgBox.textContent = 'Carregando coleção recibos...';
+        const snap = await getDocs(collection(db, 'recibos'));
+        todosRecibos = [];
+        const refsSet = new Set();
+        const emisSet = new Set();
+
+        snap.forEach(d => {
+            const r = { id: d.id, ...d.data() };
+            if (r.referenceDate) refsSet.add(r.referenceDate);
+            const me = mesEmissaoDe(r);
+            if (me) emisSet.add(me);
+            todosRecibos.push(r);
+        });
+
+        calcularCodigosLegados(todosRecibos);
+
+        const sortMMYYYY = (a, b) => (toYYYYMM(b) || b).localeCompare(toYYYYMM(a) || a);
+        const refs = Array.from(refsSet).sort(sortMMYYYY);
+        const ems = Array.from(emisSet).sort(sortMMYYYY);
+
+        const prevRef = fRef.value;
+        const prevEm = fEmissao.value;
+        fRef.innerHTML = '<option value="">Todas as referências</option>' +
+            refs.map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join('');
+        fEmissao.innerHTML = '<option value="">Todos os meses</option>' +
+            ems.map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join('');
+
+        const params = getUrlParams();
+        if (!prevRef && params.mes) {
+            const mm = toMMYYYY(params.mes);
+            if (mm) {
+                if (!refs.includes(mm)) {
+                    const opt = document.createElement('option');
+                    opt.value = mm;
+                    opt.textContent = mm;
+                    fRef.appendChild(opt);
+                }
+                fRef.value = mm;
+            }
+        } else if (prevRef) {
+            fRef.value = prevRef;
+        }
+        if (prevEm) fEmissao.value = prevEm;
+        if (!userIgrejaLock && !fIgreja.value && params.igreja) fIgreja.value = params.igreja;
+        if (!fBusca.value && params.busca) fBusca.value = params.busca;
+
+        msgBox.className = 'alert alert-ok';
+        msgBox.textContent = `${todosRecibos.length} recibos carregados.`;
+        render();
+    }
+
+    function getFiltrados() {
+        const busca = fBusca.value.trim().toLowerCase();
+        const buscaSemPonto = busca.replace(/\./g, '');
+        const ig = fIgreja.value.trim();
+        const ref = fRef.value;
+        const em = fEmissao.value;
+        const ord = fOrdem.value;
+
+        const list = todosRecibos.filter(r => {
+            const label = r.igrejaFormatada || `${r.igrejaCodigo || ''} - ${r.igrejaNome || ''}`;
+            if (!matchChurchFilter(ig, r.igrejaCodigo || extractChurchCode(label), r.igrejaNome, label)) return false;
+            if (ref && r.referenceDate !== ref) return false;
+            if (em && mesEmissaoDe(r) !== em) return false;
+            if (busca) {
+                const cod = getCodigoReciboExibicao(r).toLowerCase();
+                const codSemPonto = cod.replace(/\./g, '');
+                const hay = `${cod} ${label} ${r.pastor || ''} ${r.otherDesc || ''} ${r.referenceDate || ''}`.toLowerCase();
+                if (!hay.includes(busca) && !(buscaSemPonto && codSemPonto.includes(buscaSemPonto))) return false;
+            }
+            return true;
+        });
+
+        list.sort((a, b) => {
+            if (ord === 'maior_valor') return parseNum(b.total) - parseNum(a.total);
+            if (ord === 'menor_valor') return parseNum(a.total) - parseNum(b.total);
+            if (ord === 'alfabetica') return String(a.igrejaFormatada || '').localeCompare(String(b.igrejaFormatada || ''), 'pt-BR', { numeric: true });
+            return (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0);
+        });
+        return list;
+    }
+
+    function render() {
+        const list = getFiltrados();
+        const somaTotal = list.reduce((acc, r) => acc + parseNum(r.total), 0);
+        const somaReg = list.reduce((acc, r) => acc + parseNum(r.regionalTax), 0);
+        const somaCoord = list.reduce((acc, r) => acc + parseNum(r.coordinatorFeeParsed), 0);
+        const somaSeg = list.reduce((acc, r) => acc + parseNum(r.insuranceTotal), 0);
+        const somaOutros = list.reduce((acc, r) => acc + parseNum(r.otherValueParsed), 0);
+
+        document.getElementById('kpi-bar').innerHTML = `
+            <div class="kpi-item"><div class="kpi-label">Recibos Filtrados</div><div class="kpi-val">${list.length}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Total Geral</div><div class="kpi-val">${fmtBRL(somaTotal)}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Taxa Reg. 4%</div><div class="kpi-val">${fmtBRL(somaReg)}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Coord. / Seguros / Outros</div><div class="kpi-val">${fmtBRL(somaCoord)} / ${fmtBRL(somaSeg)} / ${fmtBRL(somaOutros)}</div></div>
+        `;
+
+        const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const slice = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+        const tbody = document.getElementById('tbody-recibos');
+        if (slice.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="14">Nenhum recibo encontrado.</td></tr>';
+        } else {
+            tbody.innerHTML = slice.map(r => {
+                const codExib = getCodigoReciboExibicao(r) || r.id;
+                const pdfUrl = r.tipo === 'quitacao' && r.pendenciaId
+                    ? `muse-pdf.html?id=${encodeURIComponent(r.id)}&modo=debito&pendenciaId=${encodeURIComponent(r.pendenciaId)}`
+                    : `muse-pdf.html?id=${encodeURIComponent(r.id)}`;
+
+                return `
+                    <tr>
+                        <td class="mono nowrap"><strong>${escHtml(codExib)}</strong></td>
+                        <td class="nowrap">${escHtml(r.dataEmissao || '')}</td>
+                        <td class="nowrap">${escHtml(r.referenceDate || '')}</td>
+                        <td><strong>${escHtml(r.igrejaFormatada || r.igrejaNome || '')}</strong></td>
+                        <td>${escHtml(r.pastor || '')}</td>
+                        <td class="num">${fmtBRL(r.incomeValue)}</td>
+                        <td class="num">${fmtBRL(r.regionalTax)}</td>
+                        <td class="num">${fmtBRL(r.coordinatorFeeParsed)}</td>
+                        <td class="num">${Number(r.insuranceCount || 0)} (${fmtBRL(r.insuranceTotal)})</td>
+                        <td>${escHtml(r.otherDesc || '—')}</td>
+                        <td class="num">${fmtBRL(r.otherValueParsed)}</td>
+                        <td class="num"><strong>${fmtBRL(r.total)}</strong></td>
+                        <td><span class="badge badge-ok">${escHtml(r.status || 'Pago')}</span></td>
+                        <td class="nowrap">
+                            <a href="${pdfUrl}" target="_blank" class="btn btn-sm">PDF</a>
+                            <button type="button" class="btn-sm" data-edit="${escHtml(r.id)}">Editar</button>
+                            <button type="button" class="btn-sm btn-danger" data-del="${escHtml(r.id)}">Excluir</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        const onPage = (p) => { currentPage = p; render(); };
+        renderPagination(document.getElementById('pg-top'), { page: currentPage, totalItems: list.length, pageSize: PAGE_SIZE, onChange: onPage });
+        renderPagination(document.getElementById('pg-bottom'), { page: currentPage, totalItems: list.length, pageSize: PAGE_SIZE, onChange: onPage });
+    }
+
+    // Edição inline
+    const editPanel = document.getElementById('edit-panel');
+    const eRef = document.getElementById('e-ref');
+    const eEm = document.getElementById('e-emissao');
+    const eEntr = document.getElementById('e-entradas');
+    const eReg = document.getElementById('e-regional');
+    const eCoord = document.getElementById('e-coord');
+    const eSeg = document.getElementById('e-seguros');
+    const eODesc = document.getElementById('e-outros-desc');
+    const eOVal = document.getElementById('e-outros-val');
+    const eTot = document.getElementById('e-total');
+
+    function getUnitSeg() {
+        return parseFloat(localStorage.getItem('insuranceUnitValue')) || 45;
+    }
+
+    function recalcEditTotal() {
+        const reg = parseFloat(eReg.value) || 0;
+        const coord = parseFloat(eCoord.value) || 0;
+        const segTotal = (parseInt(eSeg.value, 10) || 0) * getUnitSeg();
+        const outros = parseFloat(eOVal.value) || 0;
+        eTot.value = fmtBRL(reg + coord + segTotal + outros);
+    }
+
+    eEntr.addEventListener('input', () => {
+        const v = parseFloat(eEntr.value) || 0;
+        eReg.value = (v * 0.04).toFixed(2);
+        recalcEditTotal();
+    });
+    [eReg, eCoord, eSeg, eOVal].forEach(el => el.addEventListener('input', recalcEditTotal));
+
+    function abrirEdicao(id) {
+        const r = todosRecibos.find(x => x.id === id);
+        if (!r) return;
+        document.getElementById('edit-id').value = id;
+        document.getElementById('edit-info').textContent = `Editando recibo ${getCodigoReciboExibicao(r) || id} — ${r.igrejaFormatada || r.igrejaNome}`;
+        eRef.value = toYYYYMM(r.referenceDate) || '';
+        eEm.value = brToISO(r.dataEmissao) || '';
+        eEntr.value = parseNum(r.incomeValue).toFixed(2);
+        eReg.value = parseNum(r.regionalTax).toFixed(2);
+        eCoord.value = parseNum(r.coordinatorFeeParsed).toFixed(2);
+        eSeg.value = parseInt(r.insuranceCount, 10) || 0;
+        eODesc.value = r.otherDesc || '';
+        eOVal.value = parseNum(r.otherValueParsed).toFixed(2);
+        recalcEditTotal();
+        editPanel.classList.remove('hidden');
+        editPanel.scrollIntoView({ behavior: 'auto' });
+    }
+
+    document.getElementById('btn-cancelar-edicao').addEventListener('click', () => editPanel.classList.add('hidden'));
+
+    document.getElementById('form-edit').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = document.getElementById('edit-id').value;
+        const reciboOriginal = todosRecibos.find(x => x.id === id);
+        const incomeValue = parseFloat(eEntr.value) || 0;
+        const regionalTax = parseFloat(eReg.value) || 0;
+        const coordinatorFeeParsed = parseFloat(eCoord.value) || 0;
+        const insuranceCount = parseInt(eSeg.value, 10) || 0;
+        const insuranceTotal = insuranceCount * getUnitSeg();
+        const otherDesc = eODesc.value.trim();
+        const otherValueParsed = parseFloat(eOVal.value) || 0;
+        const total = regionalTax + coordinatorFeeParsed + insuranceTotal + otherValueParsed;
+
+        const payload = {
+            incomeValue,
+            coordinatorFeeParsed,
+            insuranceCount,
+            insuranceTotal,
+            otherDesc,
+            otherValueParsed,
+            regionalTax,
+            total,
+            status: 'Pago',
+            referenceDate: toMMYYYY(eRef.value),
+            dataEmissao: isoToBR(eEm.value)
+        };
+
+        const btn = document.getElementById('btn-salvar-edicao');
+        btn.disabled = true;
+        try {
+            await updateDoc(doc(db, 'recibos', id), payload);
+            await registrarLog({
+                modulo: 'recibos',
+                acao: 'EDITAR',
+                resumo: `Editou o recibo nº ${reciboOriginal?.codigoRecibo || id} de ${reciboOriginal?.igrejaNome || reciboOriginal?.igrejaFormatada || 'igreja'} (Ref: ${payload.referenceDate}, Total: ${fmtBRL(payload.total)})`,
+                detalhes: { payloadAtualizado: payload, reciboAnterior: reciboOriginal },
+                docId: id,
+                usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+            });
+            editPanel.classList.add('hidden');
+            msgBox.className = 'alert alert-ok';
+            msgBox.textContent = `Recibo ${reciboOriginal?.codigoRecibo || id} atualizado com sucesso.`;
+            await carregarRecibos();
+        } catch (err) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Erro ao atualizar recibo: ' + err.message;
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    // Exclusão inline (cancela número ANTES de deleteDoc, igual a editarrecibos.html)
+    const delPanel = document.getElementById('delete-panel');
+    function abrirExclusao(id) {
+        const r = todosRecibos.find(x => x.id === id);
+        if (!r) return;
+        pendingDeleteId = id;
+        document.getElementById('delete-info').innerHTML = `<strong>Confirmar exclusão do recibo ${escHtml(getCodigoReciboExibicao(r) || id)}?</strong> ${escHtml(r.igrejaFormatada || r.igrejaNome)} — Ref: ${escHtml(r.referenceDate || '')} — Total: ${fmtBRL(r.total)}. O número será gravado em <code>recibos_numeros_cancelados</code> e nunca será reutilizado.`;
+        delPanel.classList.remove('hidden');
+        delPanel.scrollIntoView({ behavior: 'auto' });
+    }
+    document.getElementById('btn-cancelar-exclusao').addEventListener('click', () => {
+        pendingDeleteId = null;
+        delPanel.classList.add('hidden');
+    });
+    document.getElementById('btn-confirmar-exclusao').addEventListener('click', async () => {
+        if (!pendingDeleteId) return;
+        const id = pendingDeleteId;
+        const reciboExcluido = todosRecibos.find(x => x.id === id);
+        try {
+            let numeroCancelado = false;
+            if (reciboExcluido?.codigoRecibo) {
+                numeroCancelado = await cancelarNumeroRecibo(db, reciboExcluido, id);
+            }
+            await deleteDoc(doc(db, 'recibos', id));
+            await registrarLog({
+                modulo: 'recibos',
+                acao: 'EXCLUIR',
+                resumo: `Excluiu o recibo nº ${reciboExcluido?.codigoRecibo || id} de ${reciboExcluido?.igrejaNome || reciboExcluido?.igrejaFormatada || 'igreja não identificada'} (Ref: ${reciboExcluido?.referenceDate || '--'}, Total: ${fmtBRL(reciboExcluido?.total || 0)})${numeroCancelado ? ' — número cancelado, não será reutilizado' : ''}`,
+                detalhes: { ...reciboExcluido, numeroCancelado },
+                docId: id,
+                usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+            });
+            pendingDeleteId = null;
+            delPanel.classList.add('hidden');
+            msgBox.className = 'alert alert-ok';
+            msgBox.textContent = `Recibo excluído com sucesso${numeroCancelado ? ' (número cancelado permanentemente)' : ''}.`;
+            await carregarRecibos();
+        } catch (err) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Erro ao excluir recibo (operação abortada): ' + err.message;
+        }
+    });
+
+    document.getElementById('tbody-recibos').addEventListener('click', (e) => {
+        const ed = e.target.closest('button[data-edit]');
+        if (ed) abrirEdicao(ed.dataset.edit);
+        const dl = e.target.closest('button[data-del]');
+        if (dl) abrirExclusao(dl.dataset.del);
+    });
+
+    function aplicarFiltros() {
+        currentPage = 1;
+        updateUrlParams({
+            igreja: userIgrejaLock ? '' : fIgreja.value.trim(),
+            mes: fRef.value,
+            busca: fBusca.value.trim()
+        });
+        render();
+    }
+
+    document.getElementById('btn-filtrar').addEventListener('click', aplicarFiltros);
+    [fRef, fEmissao, fOrdem].forEach(el => el.addEventListener('change', aplicarFiltros));
+    [fBusca, fIgreja].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') aplicarFiltros(); }));
+    document.getElementById('btn-limpar').addEventListener('click', () => {
+        fBusca.value = '';
+        if (!userIgrejaLock) fIgreja.value = '';
+        fRef.value = '';
+        fEmissao.value = '';
+        fOrdem.value = 'recentes';
+        aplicarFiltros();
+    });
+    document.getElementById('btn-recarregar').addEventListener('click', carregarRecibos);
+
+    await carregarRecibos();
+}
+</script>
+</body>
+</html>

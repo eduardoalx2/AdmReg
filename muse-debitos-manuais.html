@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendências Manuais — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Pendências Manuais / Débitos Manuais (espelho de /debitos_manuais.html)</h1>
+
+        <div id="msg-box" class="alert alert-info">Carregando igrejas e débitos manuais...</div>
+
+        <!-- Painel inline de Registrar Pagamento -->
+        <div id="pag-panel" class="box hidden" style="border-color:#15803d;">
+            <h2 style="margin-top:0;">Registrar Pagamento (Quitação / Parcial)</h2>
+            <p id="pag-info"></p>
+            <p class="muted" style="margin-top:0;">
+                Fluxo do painel: emissão com <strong>data do dia</strong>, assinatura <strong>PR. EDUARDO SILVA</strong>, recibo no valor exato do pagamento (sem acréscimos), gerando o recibo vinculado em <code>recibos</code> com numeração sequencial.
+            </p>
+            <form id="form-pag">
+                <input type="hidden" id="pag-debito-id">
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="pag-valor">Valor Pago (R$) — máx. saldo do débito *</label>
+                        <input id="pag-valor" type="number" step="0.01" min="0.01" required>
+                    </div>
+                    <div class="field">
+                        <label for="pag-data">Data do Pagamento *</label>
+                        <input id="pag-data" type="date" required>
+                    </div>
+                    <div class="field">
+                        <label for="pag-obs">Observação (opcional)</label>
+                        <input id="pag-obs" type="text" placeholder="Ex.: PIX / Dinheiro">
+                    </div>
+                </div>
+                <div class="actions-row">
+                    <button type="submit" id="btn-confirmar-pag" class="btn-ok">Confirmar Pagamento e Gerar Recibo</button>
+                    <button type="button" id="btn-cancelar-pag">Cancelar</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Confirmação de exclusão inline -->
+        <div id="delete-panel" class="alert alert-warn hidden">
+            <div id="delete-info"></div>
+            <div class="actions-row">
+                <button type="button" id="btn-confirmar-del" class="btn-danger">Confirmar Exclusão do Débito</button>
+                <button type="button" id="btn-cancelar-del">Cancelar</button>
+            </div>
+        </div>
+
+        <!-- Formulário inline para Criar / Editar Débito Manual -->
+        <form id="form-debito" class="box">
+            <h2 style="margin-top:0;" id="form-debito-titulo">Novo Débito Manual</h2>
+            <input type="hidden" id="d-id">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="d-igreja">Igreja *</label>
+                    <select id="d-igreja" required><option value="">Selecione a igreja...</option></select>
+                </div>
+                <div class="field">
+                    <label for="d-pastor">Pastor *</label>
+                    <input id="d-pastor" type="text" required placeholder="Auto-preenchido ao selecionar igreja">
+                </div>
+                <div class="field">
+                    <label for="d-desc">Descrição Geral *</label>
+                    <input id="d-desc" type="text" required placeholder="Ex.: Acordo de taxas em atraso">
+                </div>
+                <div class="field">
+                    <label for="d-ref">Referência (AAAA-MM) *</label>
+                    <input id="d-ref" type="month" required>
+                </div>
+            </div>
+
+            <h3>Itens ("Referente à") *</h3>
+            <div id="itens-container"></div>
+            <div class="actions-row">
+                <button type="button" id="btn-add-item">+ Adicionar Item</button>
+                <span><strong>Total do Débito: <span id="d-total-display">R$ 0,00</span></strong></span>
+            </div>
+
+            <div class="actions-row">
+                <button type="submit" id="btn-salvar-debito" class="btn-primary">Salvar Débito Manual</button>
+                <button type="button" id="btn-limpar-debito">Limpar / Novo</button>
+            </div>
+        </form>
+
+        <!-- Filtros da tabela -->
+        <div class="box">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="f-igreja">Igreja (código ou nome)</label>
+                    <input id="f-igreja" type="text" placeholder="Ex.: 4016">
+                </div>
+                <div class="field">
+                    <label for="f-mes">Referência (MM/AAAA ou AAAA-MM)</label>
+                    <input id="f-mes" type="text" placeholder="Ex.: 11/2026">
+                </div>
+                <div class="field">
+                    <label for="f-status">Status</label>
+                    <select id="f-status">
+                        <option value="">Todos</option>
+                        <option value="pendente">Pendente</option>
+                        <option value="parcial">Parcial</option>
+                        <option value="quitado">Quitado</option>
+                        <option value="em_aberto">Em aberto (Pendente + Parcial)</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <div class="actions-row" style="margin-top:0;">
+                        <button type="button" id="btn-filtrar" class="btn-primary">Filtrar</button>
+                        <button type="button" id="btn-limpar-filtro">Limpar</button>
+                        <button type="button" id="btn-recarregar">Recarregar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="kpi-bar" id="kpi-bar"></div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Igreja</th>
+                        <th>Pastor</th>
+                        <th>Referência</th>
+                        <th>Descrição</th>
+                        <th>Itens</th>
+                        <th class="num">Valor Total</th>
+                        <th class="num">Valor Pago</th>
+                        <th class="num">Saldo Aberto</th>
+                        <th>Status</th>
+                        <th>Pagamentos / PDF</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-debitos">
+                    <tr><td colspan="11">Carregando...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    updateUrlParams,
+    toYYYYMM,
+    toMMYYYY,
+    hojeISO,
+    hojeBR,
+    isoToBR,
+    fmtBRL,
+    parseNum,
+    escHtml,
+    matchChurchFilter
+} from './js/muse-core.js';
+import { registrarLog } from './js/logger.js';
+import { calcularProximoCodigoRecibo } from './js/numeracao_recibos.js';
+import {
+    collection,
+    getDocs,
+    addDoc,
+    updateDoc,
+    deleteDoc,
+    doc,
+    query,
+    orderBy,
+    serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-debitos-manuais.html',
+    sourcePage: 'debitos_manuais.html',
+    requiredPerms: ['admin', 'secretario', 'superintendente']
+});
+
+if (userInfo) {
+    const msgBox = document.getElementById('msg-box');
+    const selIgreja = document.getElementById('d-igreja');
+    const inpPastor = document.getElementById('d-pastor');
+    const inpDesc = document.getElementById('d-desc');
+    const inpRef = document.getElementById('d-ref');
+    const inpId = document.getElementById('d-id');
+    const itensContainer = document.getElementById('itens-container');
+    const totalDisplay = document.getElementById('d-total-display');
+
+    const fIgreja = document.getElementById('f-igreja');
+    const fMes = document.getElementById('f-mes');
+    const fStatus = document.getElementById('f-status');
+
+    let churches = [];
+    let debitos = [];
+    let pendingDelId = null;
+
+    // Carregar igrejas e pastores (exclui Região Eclesiástica / Sede Regional, igual a debitos_manuais.html)
+    const [snapIg, snapPast] = await Promise.all([
+        getDocs(collection(db, 'igrejas')),
+        getDocs(collection(db, 'pastores'))
+    ]);
+
+    const titulares = [];
+    snapPast.forEach(d => {
+        const p = d.data();
+        if (p.funcao === 'Pastor Titular') titulares.push(p);
+    });
+
+    snapIg.forEach(d => {
+        const ig = d.data();
+        if (ig.tipo === 'Região Eclesiástica' || ig.tipo === 'Sede Regional') return;
+        const nome = ig.nome || '';
+        const cod = String(ig.codigo || '').padStart(4, '0');
+        const titular = titulares.find(p => {
+            if (Array.isArray(p.igreja)) return p.igreja.some(i => String(i).includes(nome));
+            return String(p.igreja || '').includes(nome);
+        });
+        churches.push({ code: cod, name: nome, pastor: titular?.nome || '' });
+    });
+
+    churches.sort((a, b) => (parseInt(a.code, 10) || 0) - (parseInt(b.code, 10) || 0));
+    selIgreja.innerHTML = '<option value="">Selecione a igreja...</option>' +
+        churches.map(c => `<option value="${escHtml(c.code)}">${escHtml(c.code)} - ${escHtml(c.name)}</option>`).join('');
+
+    selIgreja.addEventListener('change', () => {
+        const ch = churches.find(c => c.code === selIgreja.value);
+        if (ch && ch.pastor) inpPastor.value = ch.pastor;
+    });
+
+    // Itens dinâmicos
+    function recalcTotalItens() {
+        let sum = 0;
+        itensContainer.querySelectorAll('.item-val').forEach(el => { sum += parseFloat(el.value) || 0; });
+        totalDisplay.textContent = fmtBRL(sum);
+        return sum;
+    }
+
+    function addItemRow(descricao = '', valor = '') {
+        const row = document.createElement('div');
+        row.className = 'form-grid item-row';
+        row.style.marginBottom = '6px';
+        row.innerHTML = `
+            <div class="field"><input type="text" class="item-desc" placeholder="Descrição do item" value="${escHtml(descricao)}" required></div>
+            <div class="field"><input type="number" class="item-val" step="0.01" min="0" placeholder="Valor R$" value="${escHtml(valor)}" required></div>
+            <div class="field"><button type="button" class="btn-sm btn-danger btn-rem-item">Remover</button></div>
+        `;
+        row.querySelector('.item-val').addEventListener('input', recalcTotalItens);
+        row.querySelector('.btn-rem-item').addEventListener('click', () => {
+            if (itensContainer.querySelectorAll('.item-row').length > 1) {
+                row.remove();
+                recalcTotalItens();
+            }
+        });
+        itensContainer.appendChild(row);
+        recalcTotalItens();
+    }
+
+    function resetFormDebito() {
+        inpId.value = '';
+        document.getElementById('form-debito-titulo').textContent = 'Novo Débito Manual';
+        selIgreja.value = '';
+        inpPastor.value = '';
+        inpDesc.value = '';
+        inpRef.value = hojeISO().slice(0, 7);
+        itensContainer.innerHTML = '';
+        addItemRow();
+    }
+
+    document.getElementById('btn-add-item').addEventListener('click', () => addItemRow());
+    document.getElementById('btn-limpar-debito').addEventListener('click', resetFormDebito);
+    resetFormDebito();
+
+    async function carregarDebitos() {
+        msgBox.className = 'alert alert-info';
+        msgBox.textContent = 'Carregando pendencias_manuais...';
+        const q = query(collection(db, 'pendencias_manuais'), orderBy('createdAt', 'desc'));
+        const snap = await getDocs(q);
+        debitos = [];
+        snap.forEach(d => debitos.push({ id: d.id, ...d.data() }));
+
+        const params = getUrlParams();
+        if (!fIgreja.value && params.igreja) fIgreja.value = params.igreja;
+        if (!fMes.value && params.mes) fMes.value = params.mes;
+        if (!fStatus.value && params.status) fStatus.value = params.status;
+
+        msgBox.className = 'alert alert-ok';
+        msgBox.textContent = `${debitos.length} débito(s) manual(is) carregado(s).`;
+        render();
+    }
+
+    function getFiltrados() {
+        const ig = fIgreja.value.trim();
+        const mesYM = toYYYYMM(fMes.value.trim());
+        const st = fStatus.value;
+
+        return debitos.filter(d => {
+            const label = `${d.igrejaCodigo || ''} - ${d.igrejaNome || ''}`;
+            if (!matchChurchFilter(ig, d.igrejaCodigo, d.igrejaNome, label)) return false;
+            if (mesYM && d.dataReferencia !== mesYM) return false;
+            if (st === 'em_aberto' && d.status === 'quitado') return false;
+            if (st && st !== 'em_aberto' && d.status !== st) return false;
+            return true;
+        });
+    }
+
+    function render() {
+        const list = getFiltrados();
+        const somaTotal = list.reduce((a, d) => a + parseNum(d.valorTotal), 0);
+        const somaPago = list.reduce((a, d) => a + parseNum(d.valorPago), 0);
+        const somaAberto = list.reduce((a, d) => a + Math.max(0, parseNum(d.valorTotal) - parseNum(d.valorPago)), 0);
+
+        document.getElementById('kpi-bar').innerHTML = `
+            <div class="kpi-item"><div class="kpi-label">Débitos</div><div class="kpi-val">${list.length}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Valor Total</div><div class="kpi-val">${fmtBRL(somaTotal)}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Total Pago</div><div class="kpi-val">${fmtBRL(somaPago)}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Saldo em Aberto</div><div class="kpi-val">${fmtBRL(somaAberto)}</div></div>
+        `;
+
+        const tbody = document.getElementById('tbody-debitos');
+        if (list.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11">Nenhum débito encontrado.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = list.map(d => {
+            const saldo = Math.max(0, parseNum(d.valorTotal) - parseNum(d.valorPago));
+            const badgeCls = d.status === 'quitado' ? 'badge-ok' : (d.status === 'parcial' ? 'badge-warn' : 'badge-err');
+            const itensTxt = (d.itens || []).map(it => `${it.descricao}: ${fmtBRL(it.valor)}`).join(' | ');
+            const pags = Array.isArray(d.pagamentos) ? d.pagamentos : [];
+            const pagsHtml = pags.length > 0
+                ? pags.map((p, idx) => `
+                    <div>
+                        ${escHtml(isoToBR(p.data))} — <strong>${fmtBRL(p.valor)}</strong>
+                        ${p.obs ? `(${escHtml(p.obs)})` : ''}
+                        <a href="muse-pdf.html?modo=debito&pendenciaId=${encodeURIComponent(d.id)}&pagIdx=${idx}" target="_blank">PDF</a>
+                    </div>
+                `).join('')
+                : '<span class="muted">—</span>';
+
+            return `
+                <tr>
+                    <td><strong>${escHtml(`${d.igrejaCodigo || ''} - ${d.igrejaNome || ''}`)}</strong></td>
+                    <td>${escHtml(d.pastor || '')}</td>
+                    <td class="nowrap">${escHtml(toMMYYYY(d.dataReferencia) || d.dataReferencia || '')}</td>
+                    <td>${escHtml(d.descricao || '')}</td>
+                    <td>${escHtml(itensTxt || '—')}</td>
+                    <td class="num">${fmtBRL(d.valorTotal)}</td>
+                    <td class="num">${fmtBRL(d.valorPago)}</td>
+                    <td class="num"><strong>${fmtBRL(saldo)}</strong></td>
+                    <td><span class="badge ${badgeCls}">${escHtml((d.status || 'pendente').toUpperCase())}</span></td>
+                    <td>${pagsHtml}</td>
+                    <td class="nowrap">
+                        ${d.status !== 'quitado' ? `<button type="button" class="btn-sm btn-ok" data-pag="${escHtml(d.id)}">Registrar Pagamento</button>` : ''}
+                        <button type="button" class="btn-sm" data-edit="${escHtml(d.id)}">Editar</button>
+                        <button type="button" class="btn-sm btn-danger" data-del="${escHtml(d.id)}">Excluir</button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    // Criar / Editar Débito
+    document.getElementById('form-debito').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const ch = churches.find(c => c.code === selIgreja.value);
+        if (!ch) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Selecione uma igreja.';
+            return;
+        }
+        const itens = [];
+        itensContainer.querySelectorAll('.item-row').forEach(row => {
+            const descricao = row.querySelector('.item-desc').value.trim();
+            const valor = parseFloat(row.querySelector('.item-val').value) || 0;
+            if (descricao) itens.push({ descricao, valor });
+        });
+        if (itens.length === 0) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Adicione pelo menos 1 item válido.';
+            return;
+        }
+
+        const valorTotal = itens.reduce((a, it) => a + it.valor, 0);
+        const editId = inpId.value;
+        const btn = document.getElementById('btn-salvar-debito');
+        btn.disabled = true;
+
+        try {
+            if (editId) {
+                const debitoOriginal = debitos.find(x => x.id === editId);
+                const payload = {
+                    igrejaCodigo: ch.code,
+                    igrejaNome: ch.name,
+                    pastor: inpPastor.value.trim(),
+                    descricao: inpDesc.value.trim(),
+                    dataReferencia: inpRef.value,
+                    itens,
+                    valorTotal,
+                    updatedAt: serverTimestamp()
+                };
+                await updateDoc(doc(db, 'pendencias_manuais', editId), payload);
+                await registrarLog({
+                    modulo: 'debitos_manuais',
+                    acao: 'EDITAR',
+                    resumo: `Editou débito manual de ${payload.igrejaNome} (${fmtBRL(payload.valorTotal)}) - ${payload.descricao || ''}`,
+                    detalhes: { payloadAtualizado: payload, debitoAnterior: debitoOriginal },
+                    docId: editId,
+                    usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+                });
+                msgBox.className = 'alert alert-ok';
+                msgBox.textContent = `Débito ${editId} atualizado com sucesso.`;
+            } else {
+                const payload = {
+                    igrejaCodigo: ch.code,
+                    igrejaNome: ch.name,
+                    pastor: inpPastor.value.trim(),
+                    descricao: inpDesc.value.trim(),
+                    dataReferencia: inpRef.value,
+                    itens,
+                    valorTotal,
+                    valorPago: 0,
+                    status: 'pendente',
+                    pagamentos: []
+                };
+                const ref = await addDoc(collection(db, 'pendencias_manuais'), {
+                    ...payload,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp()
+                });
+                await registrarLog({
+                    modulo: 'debitos_manuais',
+                    acao: 'CRIAR',
+                    resumo: `Lançou novo débito manual para ${payload.igrejaNome} (${fmtBRL(payload.valorTotal)}) - ${payload.descricao || ''}`,
+                    detalhes: payload,
+                    docId: ref.id,
+                    usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+                });
+                msgBox.className = 'alert alert-ok';
+                msgBox.textContent = `Débito manual criado com sucesso (ID: ${ref.id}).`;
+            }
+            resetFormDebito();
+            await carregarDebitos();
+        } catch (err) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Erro ao salvar débito: ' + err.message;
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    // Registrar Pagamento inline (fluxo exato de debitos_manuais.html)
+    const pagPanel = document.getElementById('pag-panel');
+    const pagDebId = document.getElementById('pag-debito-id');
+    const pagVal = document.getElementById('pag-valor');
+    const pagData = document.getElementById('pag-data');
+    const pagObs = document.getElementById('pag-obs');
+
+    function abrirPagamento(id) {
+        const d = debitos.find(x => x.id === id);
+        if (!d) return;
+        const saldo = Math.max(0, parseNum(d.valorTotal) - parseNum(d.valorPago));
+        pagDebId.value = id;
+        document.getElementById('pag-info').innerHTML = `<strong>${escHtml(`${d.igrejaCodigo} - ${d.igrejaNome}`)}</strong> — ${escHtml(d.descricao || '')} | Total: ${fmtBRL(d.valorTotal)} | Já Pago: ${fmtBRL(d.valorPago)} | <strong>Saldo: ${fmtBRL(saldo)}</strong>`;
+        pagVal.value = saldo.toFixed(2);
+        pagVal.max = saldo.toFixed(2);
+        pagData.value = hojeISO();
+        pagObs.value = '';
+        pagPanel.classList.remove('hidden');
+        pagPanel.scrollIntoView({ behavior: 'auto' });
+    }
+
+    document.getElementById('btn-cancelar-pag').addEventListener('click', () => pagPanel.classList.add('hidden'));
+
+    document.getElementById('form-pag').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = pagDebId.value;
+        const d = debitos.find(x => x.id === id);
+        if (!d) return;
+
+        const saldo = Math.max(0, parseNum(d.valorTotal) - parseNum(d.valorPago));
+        const valorPagando = parseFloat(pagVal.value) || 0;
+        const dataPag = pagData.value;
+        const obs = pagObs.value.trim();
+
+        if (valorPagando <= 0 || valorPagando > saldo + 0.01 || !dataPag) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = `Valor inválido (deve ser maior que zero e até ${fmtBRL(saldo)}) ou data não informada.`;
+            return;
+        }
+
+        const btn = document.getElementById('btn-confirmar-pag');
+        btn.disabled = true;
+        btn.textContent = 'Processando...';
+
+        try {
+            const novoPago = parseNum(d.valorPago) + valorPagando;
+            const novoStatus = novoPago >= parseNum(d.valorTotal) - 0.01 ? 'quitado' : 'parcial';
+            const novoPag = { data: dataPag, valor: valorPagando, obs };
+            const pagamentosAtualizados = [...(Array.isArray(d.pagamentos) ? d.pagamentos : []), novoPag];
+
+            const hoje = new Date();
+            const dataEmissao = hojeBR();
+            const aa = String(hoje.getFullYear()).slice(-2);
+            const mm = String(hoje.getMonth() + 1).padStart(2, '0');
+            const codigoRecibo = await calcularProximoCodigoRecibo(db, d.igrejaCodigo, aa, mm);
+
+            // 1. Atualizar pendencias_manuais/{id}
+            await updateDoc(doc(db, 'pendencias_manuais', id), {
+                valorPago: novoPago,
+                status: novoStatus,
+                pagamentos: pagamentosAtualizados,
+                updatedAt: serverTimestamp()
+            });
+
+            // 2. Criar recibo vinculado em recibos
+            const reciboPayload = {
+                codigoRecibo,
+                igrejaCodigo: d.igrejaCodigo,
+                igrejaNome: d.igrejaNome,
+                igrejaFormatada: `${d.igrejaCodigo} - ${d.igrejaNome}`,
+                pastor: d.pastor || '',
+                referenceDate: toMMYYYY(d.dataReferencia) || '',
+                dataEmissao,
+                incomeValue: 0,
+                regionalTax: 0,
+                coordinatorFeeParsed: 0,
+                insuranceCount: 0,
+                insuranceTotal: 0,
+                otherDesc: d.descricao || '',
+                otherValueParsed: valorPagando,
+                total: valorPagando,
+                tipo: 'quitacao',
+                pendenciaId: id,
+                status: 'Pago',
+                dataHoraRegistro: `${dataEmissao} ${hoje.toLocaleTimeString('pt-BR')}`,
+                createdAt: serverTimestamp()
+            };
+            const reciboRef = await addDoc(collection(db, 'recibos'), reciboPayload);
+
+            // 3. Registrar log de auditoria
+            await registrarLog({
+                modulo: 'debitos_manuais',
+                acao: 'STATUS',
+                resumo: `Registrou pagamento de débito manual (${fmtBRL(valorPagando)}) para ${d.igrejaNome} - Status atual: ${novoStatus.toUpperCase()} (Recibo: ${codigoRecibo})`,
+                detalhes: { debitoId: id, pagamento: novoPag, novoTotalPago: novoPago, status: novoStatus, codigoRecibo },
+                docId: id,
+                usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+            });
+
+            pagPanel.classList.add('hidden');
+            const pagIdx = pagamentosAtualizados.length - 1;
+            const pdfUrl = `muse-pdf.html?id=${encodeURIComponent(reciboRef.id)}&modo=debito&pendenciaId=${encodeURIComponent(id)}&pagIdx=${pagIdx}`;
+            msgBox.className = 'alert alert-ok';
+            msgBox.innerHTML = `Pagamento registrado (${fmtBRL(valorPagando)}) — Status: <strong>${novoStatus.toUpperCase()}</strong> — Recibo vinculado <strong>${escHtml(codigoRecibo)}</strong> gerado! <a href="${pdfUrl}" target="_blank">Abrir / Baixar PDF do Recibo</a>`;
+            await carregarDebitos();
+        } catch (err) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Erro ao registrar pagamento: ' + err.message;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Confirmar Pagamento e Gerar Recibo';
+        }
+    });
+
+    // Exclusão inline
+    const delPanel = document.getElementById('delete-panel');
+    function abrirExclusao(id) {
+        const d = debitos.find(x => x.id === id);
+        if (!d) return;
+        pendingDelId = id;
+        document.getElementById('delete-info').innerHTML = `<strong>Confirmar exclusão do débito?</strong> ${escHtml(`${d.igrejaCodigo} - ${d.igrejaNome}`)} — ${escHtml(d.descricao || '')} (${fmtBRL(d.valorTotal)})`;
+        delPanel.classList.remove('hidden');
+        delPanel.scrollIntoView({ behavior: 'auto' });
+    }
+    document.getElementById('btn-cancelar-del').addEventListener('click', () => {
+        pendingDelId = null;
+        delPanel.classList.add('hidden');
+    });
+    document.getElementById('btn-confirmar-del').addEventListener('click', async () => {
+        if (!pendingDelId) return;
+        const id = pendingDelId;
+        const debitoExcluido = debitos.find(x => x.id === id);
+        try {
+            await deleteDoc(doc(db, 'pendencias_manuais', id));
+            await registrarLog({
+                modulo: 'debitos_manuais',
+                acao: 'EXCLUIR',
+                resumo: `Excluiu débito manual de ${debitoExcluido?.igrejaNome || 'igreja'} (${fmtBRL(debitoExcluido?.valorTotal || 0)}) - ${debitoExcluido?.descricao || ''}`,
+                detalhes: debitoExcluido,
+                docId: id,
+                usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+            });
+            pendingDelId = null;
+            delPanel.classList.add('hidden');
+            msgBox.className = 'alert alert-ok';
+            msgBox.textContent = `Débito ${id} excluído com sucesso.`;
+            await carregarDebitos();
+        } catch (err) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Erro ao excluir débito: ' + err.message;
+        }
+    });
+
+    function carregarParaEdicao(id) {
+        const d = debitos.find(x => x.id === id);
+        if (!d) return;
+        inpId.value = id;
+        document.getElementById('form-debito-titulo').textContent = `Editando Débito (${d.igrejaCodigo} - ${d.igrejaNome})`;
+        selIgreja.value = String(d.igrejaCodigo || '').padStart(4, '0');
+        inpPastor.value = d.pastor || '';
+        inpDesc.value = d.descricao || '';
+        inpRef.value = d.dataReferencia || '';
+        itensContainer.innerHTML = '';
+        if (Array.isArray(d.itens) && d.itens.length > 0) {
+            d.itens.forEach(it => addItemRow(it.descricao || '', parseNum(it.valor).toFixed(2)));
+        } else {
+            addItemRow();
+        }
+        document.getElementById('form-debito').scrollIntoView({ behavior: 'auto' });
+    }
+
+    document.getElementById('tbody-debitos').addEventListener('click', (e) => {
+        const pg = e.target.closest('button[data-pag]');
+        if (pg) abrirPagamento(pg.dataset.pag);
+        const ed = e.target.closest('button[data-edit]');
+        if (ed) carregarParaEdicao(ed.dataset.edit);
+        const dl = e.target.closest('button[data-del]');
+        if (dl) abrirExclusao(dl.dataset.del);
+    });
+
+    function aplicarFiltros() {
+        updateUrlParams({
+            igreja: fIgreja.value.trim(),
+            mes: fMes.value.trim(),
+            status: fStatus.value
+        });
+        render();
+    }
+
+    document.getElementById('btn-filtrar').addEventListener('click', aplicarFiltros);
+    fStatus.addEventListener('change', aplicarFiltros);
+    [fIgreja, fMes].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') aplicarFiltros(); }));
+    document.getElementById('btn-limpar-filtro').addEventListener('click', () => {
+        fIgreja.value = '';
+        fMes.value = '';
+        fStatus.value = '';
+        aplicarFiltros();
+    });
+    document.getElementById('btn-recarregar').addEventListener('click', carregarDebitos);
+
+    await carregarDebitos();
+}
+</script>
+</body>
+</html>

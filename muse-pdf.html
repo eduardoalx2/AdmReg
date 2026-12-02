@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recibo PDF — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        .receipt-sheet {
+            max-width: 760px;
+            margin: 12px auto;
+            padding: 24px 28px;
+            border: 1px solid #94a3b8;
+            background: #fff;
+            color: #0f172a;
+        }
+        .receipt-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid #1e3a8a;
+            padding-bottom: 12px;
+            margin-bottom: 14px;
+        }
+        .receipt-head img { max-width: 80px; max-height: 80px; object-fit: contain; }
+        .receipt-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 8px;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 13px;
+        }
+        .receipt-row.outros-destaque { background: #fef3c7; }
+        .receipt-total-box {
+            margin-top: 12px;
+            padding: 10px 12px;
+            border: 1px solid #1e3a8a;
+            background: #f8fafc;
+        }
+        .receipt-sig {
+            margin-top: 28px;
+            text-align: center;
+        }
+        .receipt-sig img { max-height: 60px; display: block; margin: 0 auto 4px; }
+        .receipt-sig-line {
+            border-top: 1px solid #0f172a;
+            width: 260px;
+            margin: 0 auto 4px;
+        }
+        .receipt-footer {
+            margin-top: 18px;
+            padding-top: 8px;
+            border-top: 1px solid #cbd5e1;
+            font-size: 11px;
+            color: #475569;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <div class="actions-row no-print" style="margin-bottom:10px;">
+            <button type="button" id="btn-baixar-pdf" class="btn-primary" disabled>Baixar PDF</button>
+            <button type="button" id="btn-imprimir" onclick="window.print()">Imprimir</button>
+            <a href="muse-editarrecibos.html" class="btn">Voltar para Recibos</a>
+        </div>
+        <div id="pdf-status" class="alert alert-info no-print">Carregando dados do recibo...</div>
+        <div id="receipt-print-area" class="receipt-sheet hidden"></div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    fmtBRL,
+    escHtml,
+    numeroPorExtenso,
+    formatReferenceExtenso,
+    isoToBR,
+    toMMYYYY,
+    hojeBR
+} from './js/muse-core.js';
+import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const userInfo = await initMusePage({ currentHref: 'muse-pdf.html' });
+if (userInfo) {
+    const params = getUrlParams();
+    const statusEl = document.getElementById('pdf-status');
+    const areaEl = document.getElementById('receipt-print-area');
+    const btnPdf = document.getElementById('btn-baixar-pdf');
+
+    let pdfFilename = 'Recibo_Regiao655.pdf';
+
+    function dispararPdf() {
+        if (!window.html2pdf) {
+            alert('Biblioteca html2pdf ainda carregando. Tente novamente.');
+            return;
+        }
+        const opt = {
+            margin: [10, 10, 10, 10],
+            filename: pdfFilename,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2, useCORS: true, scrollY: 0, scrollX: 0 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+        window.html2pdf().set(opt).from(areaEl).save();
+    }
+
+    btnPdf.addEventListener('click', dispararPdf);
+
+    try {
+        const logoSrc = localStorage.getItem('customLogo') || './logo_recibo.png';
+        const sigSrc = localStorage.getItem('customSignature') || './assinatura.png';
+
+        if (params.modo === 'debito' && params.pendenciaId) {
+            // Recibo de quitação / pagamento parcial de débito manual
+            const snapDeb = await getDoc(doc(db, 'pendencias_manuais', params.pendenciaId));
+            if (!snapDeb.exists()) throw new Error('Débito manual não encontrado.');
+            const d = snapDeb.data();
+
+            let reciboVinculado = null;
+            if (params.id) {
+                const snapRec = await getDoc(doc(db, 'recibos', params.id));
+                if (snapRec.exists()) reciboVinculado = snapRec.data();
+            }
+
+            const pagamentos = Array.isArray(d.pagamentos) ? d.pagamentos : [];
+            const idx = params.pagIdx !== null && params.pagIdx !== '' ? parseInt(params.pagIdx, 10) : (pagamentos.length - 1);
+            const pag = pagamentos[idx] || {
+                data: '',
+                valor: reciboVinculado?.total || d.valorPago || d.valorTotal || 0,
+                obs: ''
+            };
+
+            const codigoRecibo = reciboVinculado?.codigoRecibo || '';
+            const refMMYYYY = toMMYYYY(d.dataReferencia) || reciboVinculado?.referenceDate || '';
+            const safeRef = (refMMYYYY || 'SD').replace('/', '-');
+            const cod = d.igrejaCodigo || 'UNID';
+            pdfFilename = `${cod} - REC DEB REF(${safeRef}).pdf`;
+
+            const titulo = d.status === 'quitado' ? 'RECIBO DE QUITAÇÃO' : 'RECIBO DE PAGAMENTO PARCIAL';
+            const pagosAnteriores = Math.max(0, (Number(d.valorPago) || 0) - (Number(pag.valor) || 0));
+            const saldoRestante = Math.max(0, (Number(d.valorTotal) || 0) - (Number(d.valorPago) || 0));
+            const itensHtml = (d.itens || []).map(it => `
+                <tr>
+                    <td>${escHtml(it.descricao || '')}</td>
+                    <td class="num">${fmtBRL(it.valor)}</td>
+                </tr>
+            `).join('');
+
+            areaEl.innerHTML = `
+                <div class="receipt-head">
+                    <img src="${escHtml(logoSrc)}" alt="Logo">
+                    <div style="text-align:right;">
+                        <div style="font-size:16px;font-weight:800;color:#1e3a8a;">${titulo}</div>
+                        <div style="font-size:12px;color:#475569;">Igreja do Evangelho Quadrangular — Região 655</div>
+                        ${codigoRecibo ? `<div style="font-size:12px;font-weight:700;">Nº ${escHtml(codigoRecibo)}</div>` : ''}
+                    </div>
+                </div>
+                <div class="receipt-row"><span><strong>Data de Emissão</strong></span><span>${escHtml(pag.data ? isoToBR(pag.data) : (reciboVinculado?.dataEmissao || hojeBR()))}</span></div>
+                <div class="receipt-row"><span><strong>Referência</strong></span><span>${escHtml(formatReferenceExtenso(refMMYYYY))}</span></div>
+                <div class="receipt-row"><span><strong>Igreja</strong></span><span><strong>${escHtml(`${d.igrejaCodigo || ''} - ${d.igrejaNome || ''}`)}</strong></span></div>
+                <div class="receipt-row"><span><strong>Pastor</strong></span><span>${escHtml(d.pastor || 'Não informado')}</span></div>
+                <div class="receipt-row"><span><strong>Descrição</strong></span><span>${escHtml(d.descricao || '')}</span></div>
+
+                <h3 style="margin-top:14px;">Itens do Débito</h3>
+                <table>
+                    <thead><tr><th>Descrição</th><th class="num">Valor</th></tr></thead>
+                    <tbody>${itensHtml || '<tr><td colspan="2">Sem itens detalhados</td></tr>'}</tbody>
+                </table>
+
+                <div class="receipt-total-box">
+                    <div class="receipt-row" style="border:0;"><span>Total do Débito</span><strong>${fmtBRL(d.valorTotal)}</strong></div>
+                    ${pagosAnteriores > 0.001 ? `<div class="receipt-row" style="border:0;"><span>Pagamentos Anteriores</span><span>${fmtBRL(pagosAnteriores)}</span></div>` : ''}
+                    <div class="receipt-row" style="border:0;font-size:15px;"><span><strong>Valor Pago Neste Ato</strong></span><strong>${fmtBRL(pag.valor)}</strong></div>
+                    <div style="font-size:12px;color:#475569;padding:0 8px;">(${escHtml(numeroPorExtenso(pag.valor))})</div>
+                    ${pag.obs ? `<div style="font-size:12px;padding:6px 8px 0;"><strong>Obs.:</strong> ${escHtml(pag.obs)}</div>` : ''}
+                </div>
+
+                <div class="alert ${d.status === 'quitado' ? 'alert-ok' : 'alert-warn'}" style="margin-top:10px;">
+                    ${d.status === 'quitado' ? 'Débito Quitado' : `Saldo Remanescente: ${fmtBRL(saldoRestante)}`}
+                </div>
+
+                <div class="receipt-sig">
+                    <img src="${escHtml(sigSrc)}" alt="Assinatura">
+                    <div class="receipt-sig-line"></div>
+                    <div style="font-weight:700;">PR. EDUARDO SILVA</div>
+                    <div style="font-size:11px;color:#475569;">SUPERINTENDENTE — REGIÃO 655</div>
+                </div>
+
+                <div class="receipt-footer">
+                    Documento gerado eletronicamente - IEQ REG655 · ${escHtml(hojeBR())}${codigoRecibo ? ` · RECIBO ${escHtml(codigoRecibo)}` : ''}
+                </div>
+            `;
+        } else {
+            if (!params.id) throw new Error('Informe o parâmetro ?id=<docId> do recibo.');
+            const snap = await getDoc(doc(db, 'recibos', params.id));
+            if (!snap.exists()) throw new Error('Recibo não encontrado.');
+            const r = snap.data();
+
+            // Se for um recibo de quitação e não veio modo=debito, ainda mostra todos os valores corretamente
+            const isDetalhado = params.modo === 'detalhado';
+            const safeDate = (r.referenceDate || 'SD').replace('/', '-');
+            const cod = r.igrejaCodigo || 'UNID';
+            pdfFilename = isDetalhado
+                ? `${cod} - REC REG REF(${safeDate}) - DETALHADO.pdf`
+                : `${cod} - REC REG REF(${safeDate}).pdf`;
+
+            const mostrarOutros = isDetalhado
+                ? (Number(r.otherValueParsed || 0) > 0 || Boolean(r.otherDesc))
+                : Number(r.otherValueParsed || 0) > 0;
+
+            areaEl.innerHTML = `
+                <div class="receipt-head">
+                    <img src="${escHtml(logoSrc)}" alt="Logo">
+                    <div style="text-align:right;">
+                        <div style="font-size:16px;font-weight:800;color:#1e3a8a;">RECIBO DE PAGAMENTO</div>
+                        <div style="font-size:12px;color:#475569;">Igreja do Evangelho Quadrangular — Região 655</div>
+                        ${r.codigoRecibo ? `<div style="font-size:12px;font-weight:700;">Nº ${escHtml(r.codigoRecibo)}</div>` : ''}
+                    </div>
+                </div>
+                <div class="receipt-row"><span><strong>Data de Emissão</strong></span><span>${escHtml(r.dataEmissao || 'S/D')}</span></div>
+                <div class="receipt-row"><span><strong>Referência</strong></span><span>${escHtml(formatReferenceExtenso(r.referenceDate))}</span></div>
+                <div class="receipt-row"><span><strong>Igreja</strong></span><span><strong>${escHtml(r.igrejaFormatada || r.igrejaNome || 'Não informada')}</strong></span></div>
+                <div class="receipt-row"><span><strong>Pastor</strong></span><span>${escHtml(r.pastor || 'Não informado')}</span></div>
+                <div class="receipt-row"><span>Subtotal Entradas</span><span>${fmtBRL(r.incomeValue)}</span></div>
+                <div class="receipt-row"><span>Taxa Regional (4%)</span><span>${fmtBRL(r.regionalTax)}</span></div>
+                <div class="receipt-row"><span>Taxa Coordenadoria</span><span>${Number(r.coordinatorFeeParsed || 0) > 0 ? fmtBRL(r.coordinatorFeeParsed) : 'Isento'}</span></div>
+                <div class="receipt-row"><span>Seguro de Vida (${Number(r.insuranceCount || 0)})</span><span>${fmtBRL(r.insuranceTotal)}</span></div>
+                ${mostrarOutros ? `
+                    <div class="receipt-row ${isDetalhado ? 'outros-destaque' : ''}">
+                        <span>Outros (${escHtml(r.otherDesc || 'Lançamentos Extras')})</span>
+                        <span>${fmtBRL(r.otherValueParsed)}</span>
+                    </div>
+                ` : ''}
+
+                <div class="receipt-total-box">
+                    <div class="receipt-row" style="border:0;font-size:16px;">
+                        <span><strong>TOTAL PAGO</strong></span>
+                        <strong>${fmtBRL(r.total)}</strong>
+                    </div>
+                    <div style="font-size:12px;color:#475569;padding:0 8px;">(${escHtml(numeroPorExtenso(r.total))})</div>
+                </div>
+
+                <div class="receipt-sig">
+                    <img src="${escHtml(sigSrc)}" alt="Assinatura">
+                    <div class="receipt-sig-line"></div>
+                    <div style="font-weight:700;">PR. EDUARDO SILVA</div>
+                    <div style="font-size:11px;color:#475569;">${isDetalhado ? 'Superintendência Região 655' : 'Região 655'}</div>
+                </div>
+
+                <div class="receipt-footer">
+                    Documento gerado eletronicamente - IEQ REG655${r.codigoRecibo ? ` · ${escHtml(r.codigoRecibo)}` : ''}
+                </div>
+            `;
+        }
+
+        areaEl.classList.remove('hidden');
+        btnPdf.disabled = false;
+        statusEl.className = 'alert alert-ok no-print';
+        statusEl.textContent = `Recibo pronto (${pdfFilename}). Clique em "Baixar PDF" ou "Imprimir".`;
+    } catch (err) {
+        statusEl.className = 'alert alert-err no-print';
+        statusEl.textContent = 'Erro ao carregar recibo: ' + (err.message || err);
+    }
+}
+</script>
+</body>
+</html>

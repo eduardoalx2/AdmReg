@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interface de IA — Painel Financeiro Região 655</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Interface de IA — Painel Financeiro Região 655</h1>
+        <p class="muted">Interface paralela simplificada (texto e tabelas), usando a mesma autenticação, permissões e regras do painel gráfico.</p>
+
+        <div class="box">
+            <h2 style="margin-top:0;">Atalho de Filtro Rápido por URL</h2>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="quick-igreja">Código ou nome da igreja (ex.: 4016)</label>
+                    <input id="quick-igreja" type="text" placeholder="Ex.: 4016">
+                </div>
+                <div class="field">
+                    <label for="quick-mes">Mês / Referência (ex.: 11/2026)</label>
+                    <input id="quick-mes" type="text" placeholder="MM/AAAA ou AAAA-MM">
+                </div>
+                <div class="field">
+                    <button type="button" id="btn-aplicar-atalho" class="btn-primary">Atualizar Links</button>
+                </div>
+            </div>
+        </div>
+
+        <h2>Telas Financeiras Disponíveis</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tela na Interface de IA</th>
+                        <th>Página de Origem</th>
+                        <th>Tipo</th>
+                        <th>Seu Acesso</th>
+                        <th>Link Direto</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-telas">
+                    <tr><td colspan="5">Verificando permissões...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    checkSourcePageAccess,
+    getUrlParams,
+    escHtml
+} from './js/muse-core.js';
+
+const TELAS = [
+    {
+        nome: 'Dash Saldos',
+        href: 'muse-dashsaldo.html',
+        origem: 'dashsaldo.html',
+        tipo: 'Consulta + Saldo Informado',
+        perms: null,
+        mode: 'standard'
+    },
+    {
+        nome: 'Recibos (Emitir)',
+        href: 'muse-recibos.html',
+        origem: 'recibosreg655.html',
+        tipo: 'Emissão de Recibo',
+        perms: null,
+        mode: 'standard'
+    },
+    {
+        nome: 'Gerenciar Recibos',
+        href: 'muse-editarrecibos.html',
+        origem: 'editarrecibos.html',
+        tipo: 'Consulta / Editar / Excluir / PDF',
+        perms: ['admin', 'secretario', 'superintendente', 'gerenciar_recibos'],
+        mode: 'standard'
+    },
+    {
+        nome: 'Recibos Detalhados',
+        href: 'muse-recibos-detalhados.html',
+        origem: 'recibos_detalhados.html',
+        tipo: 'Consulta / Outros / CSV / PDF',
+        perms: null,
+        mode: 'recibos_detalhados'
+    },
+    {
+        nome: 'Saldo de Virada',
+        href: 'muse-saldovirada.html',
+        origem: 'saldodeviradareg655.html',
+        tipo: 'Lançamento de Saldo',
+        perms: null,
+        mode: 'standard'
+    },
+    {
+        nome: 'Gerenciar Saldos',
+        href: 'muse-gerenciar-saldos.html',
+        origem: 'gerenciar_saldos.html',
+        tipo: 'Consulta / Editar / Excluir',
+        perms: ['admin', 'secretario', 'superintendente', 'gerenciar_saldos'],
+        mode: 'standard'
+    },
+    {
+        nome: 'Pendências Rápidas',
+        href: 'muse-pendencias.html',
+        origem: 'pendenciasreg655.html',
+        tipo: 'Consulta (Saldos, Taxas, Manuais, Faltas)',
+        perms: ['admin', 'secretario', 'superintendente'],
+        mode: 'standard'
+    },
+    {
+        nome: 'Pendências Manuais',
+        href: 'muse-debitos-manuais.html',
+        origem: 'debitos_manuais.html',
+        tipo: 'CRUD Débitos + Registrar Pagamento',
+        perms: ['admin', 'secretario', 'superintendente'],
+        mode: 'standard'
+    }
+];
+
+const userInfo = await initMusePage({ currentHref: 'muse-lite.html' });
+if (userInfo) {
+    const params = getUrlParams();
+    const inpIgreja = document.getElementById('quick-igreja');
+    const inpMes = document.getElementById('quick-mes');
+    if (params.igreja) inpIgreja.value = params.igreja;
+    if (params.mes) inpMes.value = params.mes;
+
+    const acessos = await Promise.all(
+        TELAS.map(t => checkSourcePageAccess(userInfo, t.origem, t.perms, t.mode))
+    );
+
+    function renderTabela() {
+        const ig = inpIgreja.value.trim();
+        const mes = inpMes.value.trim();
+        const qs = new URLSearchParams();
+        if (ig) qs.set('igreja', ig);
+        if (mes) qs.set('mes', mes);
+        const suffix = qs.toString() ? `?${qs.toString()}` : '';
+
+        const tbody = document.getElementById('tbody-telas');
+        tbody.innerHTML = TELAS.map((t, idx) => {
+            const ok = acessos[idx];
+            const url = `${t.href}${suffix}`;
+            return `
+                <tr>
+                    <td><strong>${escHtml(t.nome)}</strong></td>
+                    <td class="mono">/${escHtml(t.origem)}</td>
+                    <td>${escHtml(t.tipo)}</td>
+                    <td>${ok ? '<span class="badge badge-ok">Liberado</span>' : '<span class="badge badge-err">Restrito</span>'}</td>
+                    <td>${ok ? `<a href="${escHtml(url)}">${escHtml(url)}</a>` : '<span class="muted">Sem permissão</span>'}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    renderTabela();
+    document.getElementById('btn-aplicar-atalho').addEventListener('click', renderTabela);
+    inpIgreja.addEventListener('keydown', e => { if (e.key === 'Enter') renderTabela(); });
+    inpMes.addEventListener('keydown', e => { if (e.key === 'Enter') renderTabela(); });
+}
+</script>
+</body>
+</html>

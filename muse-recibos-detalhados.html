@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recibos Detalhados — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Recibos Detalhados (espelho de /recibos_detalhados.html)</h1>
+
+        <div id="msg-box" class="alert alert-info">Carregando recibos...</div>
+
+        <div class="box">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="f-modo">Modo de Exibição</label>
+                    <select id="f-modo">
+                        <option value="apenas_outros">Apenas com campo "Outros" (padrão)</option>
+                        <option value="todos">Todos os recibos</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="f-busca">Busca Livre (Outros, Igreja, Pastor, Nº)</label>
+                    <input id="f-busca" type="text" placeholder="Texto ou nº recibo">
+                </div>
+                <div class="field">
+                    <label for="f-igreja">Igreja (código ou nome)</label>
+                    <input id="f-igreja" type="text" placeholder="Ex.: 4016">
+                </div>
+                <div class="field">
+                    <label for="f-ref">Referência (MM/AAAA)</label>
+                    <select id="f-ref"><option value="">Todas</option></select>
+                </div>
+                <div class="field">
+                    <label for="f-emissao">Mês de Emissão (MM/AAAA)</label>
+                    <select id="f-emissao"><option value="">Todos</option></select>
+                </div>
+                <div class="field">
+                    <label for="f-ordem">Ordenação</label>
+                    <select id="f-ordem">
+                        <option value="maior_outros">Maior valor "Outros"</option>
+                        <option value="menor_outros">Menor valor "Outros"</option>
+                        <option value="recentes">Mais recentes</option>
+                        <option value="maior_total">Maior total</option>
+                        <option value="alfabetica">Igreja (A–Z)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="actions-row">
+                <button type="button" id="btn-filtrar" class="btn-primary">Filtrar</button>
+                <button type="button" id="btn-limpar">Limpar</button>
+                <button type="button" id="btn-csv">Exportar CSV</button>
+                <button type="button" id="btn-recarregar">Recarregar</button>
+            </div>
+        </div>
+
+        <div class="kpi-bar" id="kpi-bar"></div>
+        <div class="pagination" id="pg-top"></div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Emissão</th>
+                        <th>Nº Recibo</th>
+                        <th>Igreja</th>
+                        <th>Pastor</th>
+                        <th>Ref.</th>
+                        <th class="num">Entradas</th>
+                        <th class="num">Taxa 4%</th>
+                        <th class="num">Coord.</th>
+                        <th class="num">Seguros</th>
+                        <th>Descrição "Outros"</th>
+                        <th class="num">Valor "Outros"</th>
+                        <th class="num">Total Pago</th>
+                        <th>Status</th>
+                        <th>PDF</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-det">
+                    <tr><td colspan="14">Carregando...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pagination" id="pg-bottom"></div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    updateUrlParams,
+    toMMYYYY,
+    toYYYYMM,
+    hojeISO,
+    fmtBRL,
+    parseNum,
+    escHtml,
+    matchChurchFilter,
+    extractChurchCode,
+    calcularCodigosLegados,
+    getCodigoReciboExibicao,
+    renderPagination
+} from './js/muse-core.js';
+import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-recibos-detalhados.html',
+    sourcePage: 'recibos_detalhados.html',
+    accessMode: 'recibos_detalhados'
+});
+
+if (userInfo) {
+    const msgBox = document.getElementById('msg-box');
+    const fModo = document.getElementById('f-modo');
+    const fBusca = document.getElementById('f-busca');
+    const fIgreja = document.getElementById('f-igreja');
+    const fRef = document.getElementById('f-ref');
+    const fEmissao = document.getElementById('f-emissao');
+    const fOrdem = document.getElementById('f-ordem');
+
+    let todosRecibos = [];
+    let currentPage = 1;
+    const PAGE_SIZE = 25;
+
+    function mesEmissaoDe(r) {
+        if (r.dataEmissao && r.dataEmissao.includes('/')) {
+            const p = r.dataEmissao.split('/');
+            if (p.length === 3) return `${p[1].padStart(2, '0')}/${p[2]}`;
+        }
+        return '';
+    }
+
+    async function carregar() {
+        msgBox.className = 'alert alert-info';
+        msgBox.textContent = 'Carregando recibos...';
+        const snap = await getDocs(collection(db, 'recibos'));
+        todosRecibos = [];
+        const refsSet = new Set();
+        const emsSet = new Set();
+
+        snap.forEach(d => {
+            const r = { id: d.id, ...d.data() };
+            const ov = parseNum(r.otherValueParsed);
+            const od = String(r.otherDesc || '').trim();
+            r._temOutros = ov > 0 || od.length > 0;
+            if (r.referenceDate) refsSet.add(r.referenceDate);
+            const me = mesEmissaoDe(r);
+            if (me) emsSet.add(me);
+            todosRecibos.push(r);
+        });
+
+        calcularCodigosLegados(todosRecibos);
+
+        const sortMMYYYY = (a, b) => (toYYYYMM(b) || b).localeCompare(toYYYYMM(a) || a);
+        const refs = Array.from(refsSet).sort(sortMMYYYY);
+        const ems = Array.from(emsSet).sort(sortMMYYYY);
+
+        fRef.innerHTML = '<option value="">Todas</option>' + refs.map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join('');
+        fEmissao.innerHTML = '<option value="">Todos</option>' + ems.map(x => `<option value="${escHtml(x)}">${escHtml(x)}</option>`).join('');
+
+        const params = getUrlParams();
+        if (params.modo === 'todos' || params.modo === 'apenas_outros') fModo.value = params.modo;
+        if (params.igreja) fIgreja.value = params.igreja;
+        if (params.busca) fBusca.value = params.busca;
+        if (params.mes) {
+            const mm = toMMYYYY(params.mes);
+            if (mm) {
+                if (!refs.includes(mm)) {
+                    const opt = document.createElement('option');
+                    opt.value = mm;
+                    opt.textContent = mm;
+                    fRef.appendChild(opt);
+                }
+                fRef.value = mm;
+            }
+        }
+
+        msgBox.className = 'alert alert-ok';
+        msgBox.textContent = `${todosRecibos.length} recibos carregados.`;
+        render();
+    }
+
+    function getFiltrados() {
+        const modo = fModo.value;
+        const busca = fBusca.value.trim().toLowerCase();
+        const buscaSemPonto = busca.replace(/\./g, '');
+        const ig = fIgreja.value.trim();
+        const ref = fRef.value;
+        const em = fEmissao.value;
+        const ord = fOrdem.value;
+
+        const list = todosRecibos.filter(r => {
+            if (modo === 'apenas_outros' && !r._temOutros) return false;
+            const label = r.igrejaFormatada || `${r.igrejaCodigo || ''} - ${r.igrejaNome || ''}`;
+            if (!matchChurchFilter(ig, r.igrejaCodigo || extractChurchCode(label), r.igrejaNome, label)) return false;
+            if (ref && r.referenceDate !== ref) return false;
+            if (em && mesEmissaoDe(r) !== em) return false;
+            if (busca) {
+                const cod = getCodigoReciboExibicao(r).toLowerCase();
+                const codSemPonto = cod.replace(/\./g, '');
+                const hay = `${r.otherDesc || ''} ${label} ${r.pastor || ''} ${r.referenceDate || ''} ${cod}`.toLowerCase();
+                if (!hay.includes(busca) && !(buscaSemPonto && codSemPonto.includes(buscaSemPonto))) return false;
+            }
+            return true;
+        });
+
+        list.sort((a, b) => {
+            if (ord === 'menor_outros') return parseNum(a.otherValueParsed) - parseNum(b.otherValueParsed);
+            if (ord === 'recentes') return (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0);
+            if (ord === 'maior_total') return parseNum(b.total) - parseNum(a.total);
+            if (ord === 'alfabetica') return String(a.igrejaFormatada || '').localeCompare(String(b.igrejaFormatada || ''), 'pt-BR', { numeric: true });
+            return parseNum(b.otherValueParsed) - parseNum(a.otherValueParsed);
+        });
+        return list;
+    }
+
+    function render() {
+        const list = getFiltrados();
+        const somaOutros = list.reduce((acc, r) => acc + parseNum(r.otherValueParsed), 0);
+        const qtdComOutros = list.filter(r => r._temOutros).length;
+        const mediaOutros = qtdComOutros > 0 ? somaOutros / qtdComOutros : 0;
+        const somaGeral = list.reduce((acc, r) => acc + parseNum(r.total), 0);
+
+        document.getElementById('kpi-bar').innerHTML = `
+            <div class="kpi-item"><div class="kpi-label">Total em Outros</div><div class="kpi-val">${fmtBRL(somaOutros)}</div><div class="muted">Média: ${fmtBRL(mediaOutros)}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Com Lançamento em Outros</div><div class="kpi-val">${qtdComOutros}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Total Geral Filtrado</div><div class="kpi-val">${fmtBRL(somaGeral)}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Recibos Exibidos</div><div class="kpi-val">${list.length} / ${todosRecibos.length}</div></div>
+        `;
+
+        const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const slice = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+        const tbody = document.getElementById('tbody-det');
+        if (slice.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="14">Nenhum recibo encontrado para os filtros aplicados.</td></tr>';
+        } else {
+            tbody.innerHTML = slice.map(r => {
+                const cod = getCodigoReciboExibicao(r) || r.id;
+                const pdfUrl = `muse-pdf.html?id=${encodeURIComponent(r.id)}&modo=detalhado`;
+                return `
+                    <tr>
+                        <td class="nowrap">${escHtml(r.dataEmissao || '')}<br><span class="muted">${escHtml((r.dataHoraRegistro || '').split(' ')[1] || '')}</span></td>
+                        <td class="mono nowrap"><strong>${escHtml(cod)}</strong></td>
+                        <td><strong>${escHtml(r.igrejaFormatada || r.igrejaNome || '')}</strong></td>
+                        <td>${escHtml(r.pastor || '')}</td>
+                        <td class="nowrap">${escHtml(r.referenceDate || '')}</td>
+                        <td class="num">${fmtBRL(r.incomeValue)}</td>
+                        <td class="num">${fmtBRL(r.regionalTax)}</td>
+                        <td class="num">${fmtBRL(r.coordinatorFeeParsed)}</td>
+                        <td class="num">${Number(r.insuranceCount || 0)} (${fmtBRL(r.insuranceTotal)})</td>
+                        <td>${r.otherDesc ? `<strong>${escHtml(r.otherDesc)}</strong>` : '—'}</td>
+                        <td class="num"><strong>${fmtBRL(r.otherValueParsed)}</strong></td>
+                        <td class="num"><strong>${fmtBRL(r.total)}</strong></td>
+                        <td><span class="badge badge-ok">${escHtml(r.status || 'Pago')}</span></td>
+                        <td class="nowrap"><a href="${pdfUrl}" target="_blank" class="btn btn-sm">PDF</a></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        const onPage = (p) => { currentPage = p; render(); };
+        renderPagination(document.getElementById('pg-top'), { page: currentPage, totalItems: list.length, pageSize: PAGE_SIZE, onChange: onPage });
+        renderPagination(document.getElementById('pg-bottom'), { page: currentPage, totalItems: list.length, pageSize: PAGE_SIZE, onChange: onPage });
+    }
+
+    function exportarCSV() {
+        const list = getFiltrados();
+        const headers = [
+            'Data Emissão', 'Referência', 'Código Igreja', 'Nome Igreja', 'Pastor',
+            'Descrição de Outros', 'Valor de Outros (R$)', 'Taxa Regional 4% (R$)',
+            'Taxa Coordenadoria (R$)', 'Total Seguros (R$)', 'Total do Recibo (R$)',
+            'Status', 'Registro no Sistema', 'ID Documento'
+        ];
+        const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const numBr = (v) => parseNum(v).toFixed(2).replace('.', ',');
+        const lines = [headers.map(csvCell).join(';')];
+        for (const r of list) {
+            lines.push([
+                r.dataEmissao || '', r.referenceDate || '', r.igrejaCodigo || '', r.igrejaNome || '',
+                r.pastor || '', r.otherDesc || '', numBr(r.otherValueParsed), numBr(r.regionalTax),
+                numBr(r.coordinatorFeeParsed), numBr(r.insuranceTotal), numBr(r.total),
+                r.status || 'Pago', r.dataHoraRegistro || '', r.id
+            ].map(csvCell).join(';'));
+        }
+        const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `recibos_detalhamento_outros_${hojeISO()}.csv`;
+        a.click();
+    }
+
+    function aplicar() {
+        currentPage = 1;
+        updateUrlParams({
+            igreja: fIgreja.value.trim(),
+            mes: fRef.value,
+            busca: fBusca.value.trim(),
+            modo: fModo.value
+        });
+        render();
+    }
+
+    document.getElementById('btn-filtrar').addEventListener('click', aplicar);
+    [fModo, fRef, fEmissao, fOrdem].forEach(el => el.addEventListener('change', aplicar));
+    [fBusca, fIgreja].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') aplicar(); }));
+    document.getElementById('btn-limpar').addEventListener('click', () => {
+        fModo.value = 'apenas_outros';
+        fBusca.value = '';
+        fIgreja.value = '';
+        fRef.value = '';
+        fEmissao.value = '';
+        fOrdem.value = 'maior_outros';
+        aplicar();
+    });
+    document.getElementById('btn-csv').addEventListener('click', exportarCSV);
+    document.getElementById('btn-recarregar').addEventListener('click', carregar);
+
+    await carregar();
+}
+</script>
+</body>
+</html>

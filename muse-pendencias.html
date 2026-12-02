@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendências Rápidas — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Pendências Rápidas (espelho de /pendenciasreg655.html)</h1>
+
+        <div id="msg-box" class="alert alert-info">Cruzando igrejas, saldos, recibos, débitos manuais e eventos...</div>
+
+        <div class="box">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="f-igreja">Igreja (código ou nome)</label>
+                    <input id="f-igreja" type="text" placeholder="Ex.: 4016">
+                </div>
+                <div class="field">
+                    <label for="f-mes">Mês (MM/AAAA)</label>
+                    <select id="f-mes"><option value="">Todos os meses</option></select>
+                </div>
+                <div class="field">
+                    <label>Tipos de Pendência</label>
+                    <div class="actions-row" style="margin-top:0;">
+                        <label class="check-row"><input type="checkbox" id="chk-saldos" checked> Saldos</label>
+                        <label class="check-row"><input type="checkbox" id="chk-taxas" checked> Taxas</label>
+                        <label class="check-row"><input type="checkbox" id="chk-manuais"> Manuais</label>
+                        <label class="check-row"><input type="checkbox" id="chk-so-pend" checked> Apenas com pendências</label>
+                    </div>
+                </div>
+            </div>
+            <div class="actions-row">
+                <button type="button" id="btn-filtrar" class="btn-primary">Filtrar</button>
+                <button type="button" id="btn-limpar">Limpar</button>
+                <button type="button" id="btn-recarregar">Recarregar</button>
+            </div>
+        </div>
+
+        <div class="kpi-bar" id="kpi-bar"></div>
+
+        <h2>Pendências Financeiras por Igreja</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Igreja</th>
+                        <th>Pastor Titular</th>
+                        <th>Saldos Pendentes</th>
+                        <th>Taxas Pendentes</th>
+                        <th>Gestão Anterior</th>
+                        <th>Débitos Manuais</th>
+                        <th class="num">Valor Estimado em Aberto</th>
+                        <th class="num">Total Pend.</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-fin">
+                    <tr><td colspan="8">Carregando...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h2>Faltas em Eventos (Inativos após início do Pastor)</h2>
+        <div class="kpi-bar" id="kpi-faltas"></div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Igreja</th>
+                        <th>Pastor Titular</th>
+                        <th>Evento</th>
+                        <th>Data do Evento</th>
+                        <th>Tipo</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-faltas">
+                    <tr><td colspan="5">Carregando...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    updateUrlParams,
+    toMMYYYY,
+    fmtBRL,
+    escHtml,
+    quintoUtilDoMes,
+    matchChurchFilter
+} from './js/muse-core.js';
+import { collection, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-pendencias.html',
+    sourcePage: 'pendenciasreg655.html',
+    requiredPerms: ['admin', 'secretario', 'superintendente']
+});
+
+if (userInfo) {
+    const msgBox = document.getElementById('msg-box');
+    const fIgreja = document.getElementById('f-igreja');
+    const fMes = document.getElementById('f-mes');
+    const chkSaldos = document.getElementById('chk-saldos');
+    const chkTaxas = document.getElementById('chk-taxas');
+    const chkManuais = document.getElementById('chk-manuais');
+    const chkSoPend = document.getElementById('chk-so-pend');
+
+    let registrosFin = [];
+    let registrosFaltas = [];
+    let mesesDisponiveis = [];
+
+    async function carregarDados() {
+        msgBox.className = 'alert alert-info';
+        msgBox.textContent = 'Carregando coleções de pendências...';
+
+        const [
+            snapConfig, snapIg, snapPast, snapSaldos, snapRecibos, snapPres, snapEv, snapDeb
+        ] = await Promise.all([
+            getDoc(doc(db, 'configuracoes', 'painel_pastores')),
+            getDocs(collection(db, 'igrejas')),
+            getDocs(collection(db, 'pastores')),
+            getDocs(collection(db, 'saldos_virada')),
+            getDocs(collection(db, 'recibos')),
+            getDocs(collection(db, 'presencas')),
+            getDocs(collection(db, 'eventos')),
+            getDocs(collection(db, 'pendencias_manuais'))
+        ]);
+
+        const valorSeguro = (snapConfig.exists() && Number(snapConfig.data().valorSeguro)) ? Number(snapConfig.data().valorSeguro) : 45;
+
+        const pastores = [];
+        snapPast.forEach(d => pastores.push(d.data()));
+
+        const saldos = [];
+        snapSaldos.forEach(d => saldos.push(d.data()));
+
+        const recibos = [];
+        snapRecibos.forEach(d => recibos.push(d.data()));
+
+        const presencas = [];
+        snapPres.forEach(d => presencas.push(d.data()));
+
+        const eventosMap = {};
+        snapEv.forEach(d => { eventosMap[d.id] = { id: d.id, ...d.data() }; });
+
+        const debitosManuais = [];
+        snapDeb.forEach(d => debitosManuais.push({ id: d.id, ...d.data() }));
+
+        // Janela: 01/2026 até limite do 5º dia útil
+        const hoje = new Date();
+        const hojeDia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+        const prazo = quintoUtilDoMes(hoje.getFullYear(), hoje.getMonth());
+        const limiteDebito = hojeDia >= prazo
+            ? new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1)
+            : new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1);
+
+        const mesesJanela = [];
+        let cursor = new Date(2026, 0, 1);
+        while (cursor <= limiteDebito) {
+            const mm = String(cursor.getMonth() + 1).padStart(2, '0');
+            const yyyy = cursor.getFullYear();
+            mesesJanela.push({ mesStr: `${mm}/${yyyy}`, chave: `${yyyy}-${mm}` });
+            cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+        }
+        mesesDisponiveis = mesesJanela.map(m => m.mesStr).reverse();
+
+        registrosFin = [];
+        registrosFaltas = [];
+
+        snapIg.forEach(d => {
+            const ig = d.data();
+            if (ig.tipo === 'Região Eclesiástica' || ig.tipo === 'Sede Regional') return;
+
+            const cod = String(ig.codigo || '').padStart(4, '0');
+            const codRaw = String(ig.codigo || '');
+            const igLabel = `${cod} - ${ig.nome || ''}`;
+
+            const titular = pastores.find(p => {
+                if (p.funcao !== 'Pastor Titular') return false;
+                if (Array.isArray(p.igreja)) return p.igreja.some(i => String(i).includes(ig.nome));
+                return String(p.igreja || '').includes(ig.nome);
+            });
+
+            const pastorNome = titular?.nome || 'Sem Titular';
+            const pastorInicio = titular?.dataInicioIgreja || '2025-01-01';
+            const limiteChave = pastorInicio.substring(0, 7);
+
+            const taxasPendentes = [];
+            const saldosPendentes = [];
+            let taxasHerdadas = 0;
+            let saldosHerdados = 0;
+            let valorEmAberto = 0;
+            let temValorDesconhecido = false;
+
+            const qtdSeguros = Number(ig.seguros) || 0;
+
+            for (const { mesStr, chave } of mesesJanela) {
+                const temRecibo = recibos.some(r =>
+                    r.referenceDate === mesStr &&
+                    (String(r.igrejaCodigo) === cod || String(r.igrejaCodigo) === codRaw || r.igrejaNome === ig.nome) &&
+                    (parseFloat(r.regionalTax) || 0) > 0
+                );
+
+                if (!temRecibo) {
+                    taxasPendentes.push({ mesStr, chave });
+                    if (chave < limiteChave) taxasHerdadas++;
+
+                    const saldo = saldos.find(s =>
+                        (String(s.igrejaCodigo) === cod || String(s.igrejaCodigo) === codRaw || s.igrejaNome === ig.nome) &&
+                        s.periodoChave === chave
+                    );
+                    if (!saldo) {
+                        saldosPendentes.push({ mesStr, chave });
+                        if (chave < limiteChave) saldosHerdados++;
+                        temValorDesconhecido = true;
+                        valorEmAberto += 100 + qtdSeguros * valorSeguro;
+                    } else {
+                        valorEmAberto += ((parseFloat(saldo.entradasTaxadas) || 0) * 0.04) + 100 + qtdSeguros * valorSeguro;
+                    }
+                }
+            }
+
+            const manuaisIgreja = debitosManuais.filter(dm =>
+                dm.status !== 'quitado' &&
+                (dm.igrejaNome === ig.nome || String(dm.igrejaCodigo) === cod || String(dm.igrejaCodigo) === codRaw)
+            );
+            const valorManuais = manuaisIgreja.reduce((acc, dm) => acc + Math.max(0, (Number(dm.valorTotal) || 0) - (Number(dm.valorPago) || 0)), 0);
+
+            registrosFin.push({
+                cod,
+                igNome: ig.nome || '',
+                igrejaNome: igLabel,
+                pastorNome,
+                taxasPendentes,
+                saldosPendentes,
+                taxasHerdadas,
+                saldosHerdados,
+                manuaisIgreja,
+                valorTaxasESaldos: valorEmAberto,
+                valorManuais,
+                temValorDesconhecido
+            });
+
+            // Faltas em Eventos
+            for (const p of presencas) {
+                if (p.status !== 'Ausente') continue;
+                if (!String(p.igreja || '').includes(ig.nome)) continue;
+                const ev = eventosMap[p.eventoId];
+                if (!ev || ev.status !== 'Inativo') continue;
+                if ((ev.data || '') < pastorInicio) continue;
+                registrosFaltas.push({
+                    cod,
+                    igNome: ig.nome || '',
+                    igrejaNome: igLabel,
+                    pastorNome,
+                    eventoNome: ev.nome || p.nomeEvento || p.evento || '',
+                    eventoData: ev.data || p.dataEvento || '',
+                    tipoEvento: p.tipoEvento || ''
+                });
+            }
+        });
+
+        registrosFin.sort((a, b) => (parseInt(a.cod, 10) || 0) - (parseInt(b.cod, 10) || 0));
+        registrosFaltas.sort((a, b) => a.igrejaNome.localeCompare(b.igrejaNome, 'pt-BR') || String(a.eventoData).localeCompare(String(b.eventoData)));
+
+        const prevMes = fMes.value;
+        fMes.innerHTML = '<option value="">Todos os meses</option>' +
+            mesesDisponiveis.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+
+        const params = getUrlParams();
+        if (!fIgreja.value && params.igreja) fIgreja.value = params.igreja;
+        if (!prevMes && params.mes) {
+            const mm = toMMYYYY(params.mes);
+            if (mm) fMes.value = mm;
+        } else if (prevMes) {
+            fMes.value = prevMes;
+        }
+
+        msgBox.className = 'alert alert-ok';
+        msgBox.textContent = `Apuração concluída (${registrosFin.length} igrejas, janela 01/2026 até ${mesesDisponiveis[0] || '—'}, seguro unitário ${fmtBRL(valorSeguro)}).`;
+        render();
+    }
+
+    function render() {
+        const igFilter = fIgreja.value.trim();
+        const mesFilter = fMes.value;
+        const incSaldos = chkSaldos.checked;
+        const incTaxas = chkTaxas.checked;
+        const incManuais = chkManuais.checked;
+        const apenasPend = chkSoPend.checked;
+
+        const filtrados = [];
+        for (const r of registrosFin) {
+            if (!matchChurchFilter(igFilter, r.cod, r.igNome, r.igrejaNome)) continue;
+
+            const saldosF = incSaldos
+                ? (mesFilter ? r.saldosPendentes.filter(x => x.mesStr === mesFilter) : r.saldosPendentes)
+                : [];
+            const taxasF = incTaxas
+                ? (mesFilter ? r.taxasPendentes.filter(x => x.mesStr === mesFilter) : r.taxasPendentes)
+                : [];
+            const manuaisF = incManuais ? r.manuaisIgreja : [];
+
+            const totalPend = saldosF.length + taxasF.length + manuaisF.length;
+            if (apenasPend && totalPend === 0) continue;
+
+            const valorAberto = (incTaxas || incSaldos ? r.valorTaxasESaldos : 0) + (incManuais ? r.valorManuais : 0);
+            filtrados.push({ ...r, saldosF, taxasF, manuaisF, totalPend, valorAberto });
+        }
+
+        const kpiIgrejas = filtrados.filter(x => x.totalPend > 0).length;
+        const kpiSaldos = filtrados.reduce((acc, x) => acc + x.saldosF.length, 0);
+        const kpiValores = filtrados.reduce((acc, x) => acc + x.valorAberto, 0);
+
+        document.getElementById('kpi-bar').innerHTML = `
+            <div class="kpi-item"><div class="kpi-label">Igrejas com Pendência</div><div class="kpi-val">${kpiIgrejas}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Saldos Pendentes</div><div class="kpi-val">${kpiSaldos}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Valor Estimado em Aberto</div><div class="kpi-val">${fmtBRL(kpiValores)}</div></div>
+        `;
+
+        const tbodyFin = document.getElementById('tbody-fin');
+        if (filtrados.length === 0) {
+            tbodyFin.innerHTML = '<tr><td colspan="8">Nenhuma pendência financeira encontrada com os filtros atuais.</td></tr>';
+        } else {
+            tbodyFin.innerHTML = filtrados.map(r => {
+                const gestaoAnt = [];
+                if (r.saldosHerdados > 0) gestaoAnt.push(`${r.saldosHerdados} saldo(s)`);
+                if (r.taxasHerdadas > 0) gestaoAnt.push(`${r.taxasHerdadas} taxa(s)`);
+                const manuaisTxt = r.manuaisF.length > 0
+                    ? r.manuaisF.map(m => `${m.descricao || 'Débito'} (${fmtBRL((m.valorTotal || 0) - (m.valorPago || 0))})`).join('; ')
+                    : '—';
+
+                return `
+                    <tr>
+                        <td><strong>${escHtml(r.igrejaNome)}</strong></td>
+                        <td>${escHtml(r.pastorNome)}</td>
+                        <td>${r.saldosF.length ? escHtml(r.saldosF.map(x => x.mesStr).join(', ')) : '—'}</td>
+                        <td>${r.taxasF.length ? escHtml(r.taxasF.map(x => x.mesStr).join(', ')) : '—'}</td>
+                        <td>${gestaoAnt.length ? escHtml(gestaoAnt.join(' / ')) : '—'}</td>
+                        <td>${escHtml(manuaisTxt)}</td>
+                        <td class="num"><strong>${fmtBRL(r.valorAberto)}${r.temValorDesconhecido ? ' *' : ''}</strong></td>
+                        <td class="num">${r.totalPend}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // Faltas em eventos
+        const faltasF = registrosFaltas.filter(f => matchChurchFilter(igFilter, f.cod, f.igNome, f.igrejaNome));
+        const igDistintas = new Set(faltasF.map(f => f.igrejaNome)).size;
+        document.getElementById('kpi-faltas').innerHTML = `
+            <div class="kpi-item"><div class="kpi-label">Igrejas com Faltas</div><div class="kpi-val">${igDistintas}</div></div>
+            <div class="kpi-item"><div class="kpi-label">Total de Faltas</div><div class="kpi-val">${faltasF.length}</div></div>
+        `;
+        const tbodyFaltas = document.getElementById('tbody-faltas');
+        if (faltasF.length === 0) {
+            tbodyFaltas.innerHTML = '<tr><td colspan="5">Nenhuma falta em eventos encontrada.</td></tr>';
+        } else {
+            tbodyFaltas.innerHTML = faltasF.map(f => `
+                <tr>
+                    <td><strong>${escHtml(f.igrejaNome)}</strong></td>
+                    <td>${escHtml(f.pastorNome)}</td>
+                    <td>${escHtml(f.eventoNome)}</td>
+                    <td class="nowrap">${escHtml(f.eventoData)}</td>
+                    <td>${escHtml(f.tipoEvento)}</td>
+                </tr>
+            `).join('');
+        }
+    }
+
+    function aplicar() {
+        updateUrlParams({ igreja: fIgreja.value.trim(), mes: fMes.value });
+        render();
+    }
+
+    document.getElementById('btn-filtrar').addEventListener('click', aplicar);
+    [fMes, chkSaldos, chkTaxas, chkManuais, chkSoPend].forEach(el => el.addEventListener('change', aplicar));
+    fIgreja.addEventListener('keydown', e => { if (e.key === 'Enter') aplicar(); });
+    document.getElementById('btn-limpar').addEventListener('click', () => {
+        fIgreja.value = '';
+        fMes.value = '';
+        chkSaldos.checked = true;
+        chkTaxas.checked = true;
+        chkManuais.checked = false;
+        chkSoPend.checked = true;
+        aplicar();
+    });
+    document.getElementById('btn-recarregar').addEventListener('click', carregarDados);
+
+    await carregarDados();
+}
+</script>
+</body>
+</html>

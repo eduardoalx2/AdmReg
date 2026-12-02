@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Saldo de Virada — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <h1>Lançar Saldo de Virada (espelho de /saldodeviradareg655.html)</h1>
+
+        <div id="msg-box" class="alert alert-info">Carregando igrejas e pastores...</div>
+
+        <form id="form-saldo" class="box">
+            <h2 style="margin-top:0;">Dados do Lançamento</h2>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="s-igreja">Igreja *</label>
+                    <select id="s-igreja" required>
+                        <option value="">Selecione a igreja...</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="s-pastor">Pastor Titular (automático)</label>
+                    <input id="s-pastor" type="text" readonly placeholder="Selecione a igreja">
+                </div>
+                <div class="field">
+                    <label for="s-periodo">Período *</label>
+                    <select id="s-periodo" required>
+                        <option value="">Selecione o período...</option>
+                    </select>
+                </div>
+            </div>
+
+            <h3>Entradas e Saldos (R$)</h3>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="s-taxadas">Entradas Taxadas (R$) *</label>
+                    <input id="s-taxadas" type="number" step="0.01" min="0" required placeholder="0.00">
+                </div>
+                <div class="field">
+                    <label for="s-missoes">Missões (R$) *</label>
+                    <input id="s-missoes" type="number" step="0.01" min="0" required placeholder="0.00">
+                </div>
+                <div class="field">
+                    <label for="s-banco">Saldo em Banco (R$)</label>
+                    <input id="s-banco" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+                <div class="field">
+                    <label for="s-dinheiro">Saldo em Dinheiro (R$)</label>
+                    <input id="s-dinheiro" type="number" step="0.01" min="0" placeholder="0.00">
+                </div>
+            </div>
+
+            <h3>Dados Estatísticos</h3>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="s-ceia">Santa Ceia *</label>
+                    <input id="s-ceia" type="number" step="1" min="0" required placeholder="0">
+                </div>
+                <div class="field">
+                    <label for="s-batismos">Batismos *</label>
+                    <input id="s-batismos" type="number" step="1" min="0" required placeholder="0">
+                </div>
+                <div class="field">
+                    <label for="s-celulas">Células *</label>
+                    <input id="s-celulas" type="number" step="1" min="0" required placeholder="0">
+                </div>
+            </div>
+
+            <div class="check-row" style="margin-top:10px;">
+                <input id="s-confirmacao" type="checkbox" required>
+                <label for="s-confirmacao"><strong>Confirmo que as informações acima são verdadeiras</strong> ("Sim - Resposta Verdadeira") *</label>
+            </div>
+
+            <div class="box-white" style="margin-top:12px;">
+                <h3 style="margin-top:0;">Prévia Completa (cálculo automático antes de salvar)</h3>
+                <div id="preview-saldo" class="muted">Preencha os campos acima para visualizar o resumo completo.</div>
+            </div>
+
+            <div class="actions-row">
+                <button type="submit" id="btn-salvar" class="btn-ok">Gravar Lançamento de Saldo</button>
+                <button type="button" id="btn-limpar">Limpar Formulário</button>
+                <a href="muse-gerenciar-saldos.html" class="btn">Ver Gerenciar Saldos</a>
+            </div>
+        </form>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    fmtBRL,
+    escHtml,
+    labelToChave,
+    toYYYYMM,
+    toMMYYYY
+} from './js/muse-core.js';
+import { registrarLog } from './js/logger.js';
+import { collection, getDocs, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+const PERIODOS = [
+    'Dezembro/25 ➔ Janeiro/26',
+    'Janeiro/26 ➔ Fevereiro/26',
+    'Fevereiro/26 ➔ Março/26',
+    'Março/26 ➔ Abril/26',
+    'Abril/26 ➔ Maio/26',
+    'Maio/26 ➔ Junho/26',
+    'Junho/26 ➔ Julho/26',
+    'Julho/26 ➔ Agosto/26',
+    'Agosto/26 ➔ Setembro/26',
+    'Setembro/26 ➔ Outubro/26',
+    'Outubro/26 ➔ Novembro/26',
+    'Novembro/26 ➔ Dezembro/26',
+    'Dezembro/26 ➔ Janeiro/27',
+    'Janeiro/27 ➔ Fevereiro/27'
+];
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-saldovirada.html',
+    sourcePage: 'saldodeviradareg655.html',
+    requiredPerms: null
+});
+
+if (userInfo) {
+    const msgBox = document.getElementById('msg-box');
+    const selIgreja = document.getElementById('s-igreja');
+    const inpPastor = document.getElementById('s-pastor');
+    const selPeriodo = document.getElementById('s-periodo');
+    const inpTaxadas = document.getElementById('s-taxadas');
+    const inpMissoes = document.getElementById('s-missoes');
+    const inpBanco = document.getElementById('s-banco');
+    const inpDinheiro = document.getElementById('s-dinheiro');
+    const inpCeia = document.getElementById('s-ceia');
+    const inpBatismos = document.getElementById('s-batismos');
+    const inpCelulas = document.getElementById('s-celulas');
+    const chkConf = document.getElementById('s-confirmacao');
+    const previewEl = document.getElementById('preview-saldo');
+    const btnSalvar = document.getElementById('btn-salvar');
+
+    selPeriodo.innerHTML = '<option value="">Selecione o período...</option>' +
+        PERIODOS.map(p => `<option value="${escHtml(p)}">${escHtml(p)}</option>`).join('');
+
+    let churches = [];
+
+    const [snapIg, snapPast] = await Promise.all([
+        getDocs(collection(db, 'igrejas')),
+        getDocs(collection(db, 'pastores'))
+    ]);
+
+    const pastoresTitulares = [];
+    snapPast.forEach(d => {
+        const p = d.data();
+        if (p.funcao === 'Pastor Titular') pastoresTitulares.push(p);
+    });
+
+    snapIg.forEach(d => {
+        const ig = d.data();
+        const nome = ig.nome || '';
+        const titular = pastoresTitulares.find(p => {
+            if (Array.isArray(p.igreja)) return p.igreja.some(i => String(i).includes(nome));
+            return String(p.igreja || '').includes(nome);
+        });
+        churches.push({
+            code: String(ig.codigo ?? ''),
+            rawCode: ig.codigo,
+            name: nome,
+            pastor: titular?.nome || 'Não informado'
+        });
+    });
+
+    churches.sort((a, b) => (parseInt(a.code, 10) || 0) - (parseInt(b.code, 10) || 0));
+
+    selIgreja.innerHTML = '<option value="">Selecione a igreja...</option>' +
+        churches.map(c => `<option value="${escHtml(c.code)}">${escHtml(c.code)} - ${escHtml(c.name)}</option>`).join('');
+
+    const userIgrejaLock = (userInfo.igrejaNome || '').trim();
+    const params = getUrlParams();
+
+    if (userIgrejaLock) {
+        const found = churches.find(c => c.name.toLowerCase() === userIgrejaLock.toLowerCase());
+        if (found) {
+            selIgreja.value = found.code;
+            selIgreja.disabled = true;
+        }
+    } else if (params.igreja) {
+        const f = params.igreja.toLowerCase();
+        const found = churches.find(c =>
+            c.code === params.igreja ||
+            c.code.replace(/^0+/, '') === params.igreja.replace(/^0+/, '') ||
+            c.name.toLowerCase().includes(f)
+        );
+        if (found) selIgreja.value = found.code;
+    }
+
+    if (params.mes) {
+        const ym = toYYYYMM(params.mes);
+        if (ym) {
+            const foundP = PERIODOS.find(p => labelToChave(p) === ym);
+            if (foundP) selPeriodo.value = foundP;
+        }
+    }
+
+    msgBox.className = 'alert alert-ok';
+    msgBox.textContent = `Pronto. ${churches.length} igrejas carregadas.`;
+
+    function getSelectedChurch() {
+        return churches.find(c => c.code === selIgreja.value) || null;
+    }
+
+    function buildPayload() {
+        const ch = getSelectedChurch();
+        const periodo = selPeriodo.value;
+        const periodoChave = periodo ? (labelToChave(periodo) || null) : null;
+        const now = new Date();
+        const mesRefFallback = `${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+        const mesReferencia = periodoChave ? toMMYYYY(periodoChave) : mesRefFallback;
+
+        const entradasTaxadas = parseFloat(inpTaxadas.value) || 0;
+        const missoes = parseFloat(inpMissoes.value) || 0;
+        const totalEntradas = entradasTaxadas + missoes;
+        const saldoBanco = parseFloat(inpBanco.value) || 0;
+        const saldoDinheiro = parseFloat(inpDinheiro.value) || 0;
+        const saldoTotal = saldoBanco + saldoDinheiro;
+
+        return {
+            igrejaFormatada: ch ? `${ch.code} - ${ch.name}` : '',
+            igrejaCodigo: ch ? ch.rawCode : '',
+            igrejaNome: ch ? ch.name : '',
+            pastor: ch ? ch.pastor : 'Não informado',
+            periodo,
+            periodoChave,
+            periodoLabel: periodo,
+            entradasTaxadas,
+            missoes,
+            totalEntradas,
+            saldoBanco,
+            saldoDinheiro,
+            saldoTotal,
+            confirmacao: 'Sim - Resposta Verdadeira',
+            dataHoraRegistro: now.toLocaleString('pt-BR'),
+            mesReferencia,
+            santaCeia: parseInt(inpCeia.value, 10) || 0,
+            batismos: parseInt(inpBatismos.value, 10) || 0,
+            celulas: parseInt(inpCelulas.value, 10) || 0
+        };
+    }
+
+    function updatePreview() {
+        const ch = getSelectedChurch();
+        inpPastor.value = ch ? ch.pastor : '';
+        const p = buildPayload();
+        previewEl.innerHTML = `
+            <table>
+                <tbody>
+                    <tr><th>Igreja</th><td>${escHtml(p.igrejaFormatada || '—')}</td><th>Pastor</th><td>${escHtml(p.pastor)}</td></tr>
+                    <tr><th>Período</th><td>${escHtml(p.periodo || '—')}</td><th>Chave / Ref.</th><td>${escHtml(p.periodoChave || '—')} (${escHtml(p.mesReferencia)})</td></tr>
+                    <tr><th>Entradas Taxadas</th><td class="num">${fmtBRL(p.entradasTaxadas)}</td><th>Missões</th><td class="num">${fmtBRL(p.missoes)}</td></tr>
+                    <tr><th>Total Entradas</th><td class="num"><strong>${fmtBRL(p.totalEntradas)}</strong></td><th>Saldo Banco / Dinheiro</th><td class="num">${fmtBRL(p.saldoBanco)} / ${fmtBRL(p.saldoDinheiro)}</td></tr>
+                    <tr><th>Saldo Total</th><td class="num"><strong>${fmtBRL(p.saldoTotal)}</strong></td><th>Ceia / Batismos / Células</th><td class="num">${p.santaCeia} / ${p.batismos} / ${p.celulas}</td></tr>
+                </tbody>
+            </table>
+        `;
+    }
+
+    [selIgreja, selPeriodo, inpTaxadas, inpMissoes, inpBanco, inpDinheiro, inpCeia, inpBatismos, inpCelulas, chkConf].forEach(el => {
+        el.addEventListener('input', updatePreview);
+        el.addEventListener('change', updatePreview);
+    });
+    updatePreview();
+
+    document.getElementById('btn-limpar').addEventListener('click', () => {
+        if (!userIgrejaLock) selIgreja.value = '';
+        selPeriodo.value = '';
+        inpTaxadas.value = '';
+        inpMissoes.value = '';
+        inpBanco.value = '';
+        inpDinheiro.value = '';
+        inpCeia.value = '';
+        inpBatismos.value = '';
+        inpCelulas.value = '';
+        chkConf.checked = false;
+        updatePreview();
+    });
+
+    document.getElementById('form-saldo').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const ch = getSelectedChurch();
+        if (!ch || !selPeriodo.value || inpTaxadas.value === '' || inpMissoes.value === '' || inpCeia.value === '' || inpBatismos.value === '' || inpCelulas.value === '' || !chkConf.checked) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Preencha todos os campos obrigatórios (*) e marque a confirmação.';
+            return;
+        }
+
+        const payload = buildPayload();
+        btnSalvar.disabled = true;
+        btnSalvar.textContent = 'Gravando...';
+
+        try {
+            const docRef = await addDoc(collection(db, 'saldos_virada'), {
+                ...payload,
+                createdAt: serverTimestamp()
+            });
+
+            await registrarLog({
+                modulo: 'saldos',
+                acao: 'CRIAR',
+                resumo: `Lançou Saldo de Virada para ${payload.igrejaFormatada} (${payload.periodo}) - Entradas: ${fmtBRL(payload.entradasTaxadas)}, Saldo Total: ${fmtBRL(payload.saldoTotal)}`,
+                detalhes: payload,
+                docId: docRef.id,
+                usuario: { email: userInfo.email, nome: userInfo.nome, igreja: userInfo.igrejaNome }
+            });
+
+            msgBox.className = 'alert alert-ok';
+            msgBox.textContent = `Saldo de Virada gravado com sucesso! ID: ${docRef.id} — ${payload.igrejaFormatada} (${payload.periodo}), Saldo Total: ${fmtBRL(payload.saldoTotal)}.`;
+            chkConf.checked = false;
+        } catch (err) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Erro ao gravar saldo: ' + err.message;
+        } finally {
+            btnSalvar.disabled = false;
+            btnSalvar.textContent = 'Gravar Lançamento de Saldo';
+        }
+    });
+}
+</script>
+</body>
+</html>
