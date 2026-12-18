@@ -53,7 +53,8 @@ export const MUSE_PAGES = [
     { href: 'muse-saldovirada.html', label: 'Saldo de Virada', origem: 'saldodeviradareg655.html' },
     { href: 'muse-gerenciar-saldos.html', label: 'Gerenciar Saldos', origem: 'gerenciar_saldos.html' },
     { href: 'muse-pendencias.html', label: 'Pendências Rápidas', origem: 'pendenciasreg655.html' },
-    { href: 'muse-debitos-manuais.html', label: 'Pendências Manuais', origem: 'debitos_manuais.html' }
+    { href: 'muse-debitos-manuais.html', label: 'Pendências Manuais', origem: 'debitos_manuais.html' },
+    { href: 'muse-pendencias-contabeis.html', label: 'Pendências Contábeis', origem: 'pendenciascontabeismaster.html' }
 ];
 
 // --- Utilitários gerais ---
@@ -89,6 +90,8 @@ export function getUrlParams() {
         mes: (sp.get('mes') || sp.get('ref') || sp.get('competencia') || '').trim(),
         status: (sp.get('status') || '').trim(),
         busca: (sp.get('busca') || sp.get('q') || '').trim(),
+        ciente: (sp.get('ciente') || '').trim(),
+        pdf: (sp.get('pdf') || '').trim(),
         modo: (sp.get('modo') || '').trim(),
         id: (sp.get('id') || '').trim(),
         pendenciaId: (sp.get('pendenciaId') || '').trim(),

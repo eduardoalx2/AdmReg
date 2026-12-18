@@ -21,7 +21,7 @@
                     <input id="quick-igreja" type="text" placeholder="Ex.: 4016">
                 </div>
                 <div class="field">
-                    <label for="quick-mes">Mês / Referência (ex.: 11/2026)</label>
+                    <label for="quick-mes">Mês / Competência / Referência (ex.: 10/2025 ou 11/2026)</label>
                     <input id="quick-mes" type="text" placeholder="MM/AAAA ou AAAA-MM">
                 </div>
                 <div class="field">
@@ -120,6 +120,14 @@ const TELAS = [
         href: 'muse-debitos-manuais.html',
         origem: 'debitos_manuais.html',
         tipo: 'CRUD Débitos + Registrar Pagamento',
+        perms: ['admin', 'secretario', 'superintendente'],
+        mode: 'standard'
+    },
+    {
+        nome: 'Pendências Contábeis',
+        href: 'muse-pendencias-contabeis.html',
+        origem: 'pendenciascontabeismaster.html',
+        tipo: 'Consulta / CRUD / Lote / PDF / Confronto CED PR',
         perms: ['admin', 'secretario', 'superintendente'],
         mode: 'standard'
     }

@@ -1,0 +1,2621 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendências Contábeis — Interface de IA (Região 655)</title>
+    <link rel="stylesheet" href="styles/muse-lite.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        .sortable {
+            cursor: pointer;
+            user-select: none;
+        }
+        .sortable:hover {
+            background: #cbd5e1;
+        }
+        .apontamento-cell {
+            white-space: pre-wrap;
+            word-break: break-word;
+            min-width: 260px;
+            max-width: 520px;
+        }
+        .resposta-cell {
+            white-space: pre-wrap;
+            word-break: break-word;
+            min-width: 140px;
+            max-width: 300px;
+        }
+        .church-row-clickable {
+            cursor: pointer;
+        }
+        .church-row-clickable:hover td {
+            background: #dbeafe !important;
+        }
+        .church-row-active td {
+            background: #bfdbfe !important;
+            font-weight: 700;
+        }
+        .diff-changed {
+            background: #fef3c7 !important;
+            font-weight: 700;
+        }
+        .preview-panel {
+            border: 2px solid var(--primary);
+            background: #fff;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .preview-panel-warn {
+            border: 2px solid #b91c1c;
+            background: #fff;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .wa-preview-text {
+            white-space: pre-wrap;
+            background: var(--bg-alt);
+            border: 1px solid var(--border);
+            padding: 8px 10px;
+            margin: 8px 0;
+            font-family: inherit;
+            font-size: 12px;
+        }
+        .section-toggle {
+            border: 1px solid var(--border);
+            background: var(--bg-alt);
+            padding: 8px 12px;
+            margin-bottom: 12px;
+        }
+        .section-toggle > summary {
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--text);
+        }
+        .section-toggle[open] > summary {
+            margin-bottom: 10px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--border);
+        }
+        .confronto-textarea {
+            width: 100%;
+            min-height: 120px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            padding: 6px 8px;
+            border: 1px solid var(--border-strong);
+            background: #fff;
+            color: var(--text);
+        }
+        /* Layout do Comprovante PDF — fiel ao pendenciascontabeismaster.html */
+        .comprovante-sheet {
+            max-width: 760px;
+            margin: 12px auto;
+            padding: 32px 36px;
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            color: #1e293b;
+        }
+        .comprovante-header {
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 18px;
+            margin-bottom: 24px;
+            text-align: center;
+        }
+        .comprovante-church {
+            font-size: 20px;
+            font-weight: 800;
+            color: #2563eb;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin: 0 0 6px 0;
+        }
+        .comprovante-subtitle {
+            font-size: 12px;
+            font-weight: 600;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin: 0;
+        }
+        .comprovante-card {
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 22px;
+            background: #fff;
+            margin-bottom: 18px;
+        }
+        .comprovante-field {
+            display: flex;
+            align-items: flex-start;
+            margin-bottom: 14px;
+            font-size: 14px;
+        }
+        .comprovante-field:last-child {
+            margin-bottom: 0;
+        }
+        .comprovante-label {
+            background: #f1f5f9;
+            color: #475569;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: 800;
+            width: 128px;
+            text-align: left;
+            margin-right: 12px;
+            flex-shrink: 0;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .comprovante-value {
+            font-weight: 600;
+            color: #0f172a;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .comprovante-meta {
+            margin-top: 24px;
+            padding-top: 16px;
+            border-top: 1px dashed #cbd5e1;
+            font-size: 11px;
+            color: #64748b;
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        @media print {
+            .comprovante-sheet {
+                border: none;
+                margin: 0;
+                padding: 16px;
+                max-width: none;
+            }
+        }
+    </style>
+</head>
+<body>
+<div id="muse-app">
+    <div id="muse-header"></div>
+    <main id="muse-content">
+        <!-- MODO COMPROVANTE PDF DIRETO (?id=<docId>&pdf=1) -->
+        <div id="pdf-view" class="hidden">
+            <div class="actions-row no-print" style="margin-bottom:10px;">
+                <button type="button" id="btn-pdf-baixar" class="btn-primary" disabled>Baixar PDF</button>
+                <button type="button" id="btn-pdf-imprimir">Imprimir</button>
+                <a href="muse-pendencias-contabeis.html" class="btn">Voltar para Pendências Contábeis</a>
+            </div>
+            <div id="pdf-status" class="alert alert-info no-print">Carregando comprovante da pendência...</div>
+            <div id="comprovante-print-area" class="comprovante-sheet hidden"></div>
+        </div>
+
+        <!-- MODO GESTÃO PRINCIPAL -->
+        <div id="main-view">
+            <h1>Pendências Contábeis (espelho de /pendenciascontabeismaster.html)</h1>
+            <p class="muted" style="margin-top:0;">
+                Coleção <code>pendencias_contabeis</code> — filtros diretos na URL, tabela completa, operações com prévia/confirmação inline, auditoria em <code>logs_atividades</code> e modo de confronto com o CED PR.
+            </p>
+
+            <div id="msg-box" class="alert alert-info">Carregando igrejas, pastores e pendências contábeis...</div>
+
+            <!-- PAINEL INLINE DE CONFIRMAÇÃO / PRÉVIA (CADASTRO, EDIÇÃO, STATUS, LOTE, EXCLUSÃO, WHATSAPP, CONFRONTO) -->
+            <div id="confirm-panel" class="hidden"></div>
+
+            <!-- RESUMO / CONTADORES -->
+            <div class="kpi-bar" id="kpi-bar"></div>
+
+            <!-- FILTROS DIRETOS (SINCRONIZADOS COM URL) -->
+            <div class="box">
+                <h2 style="margin-top:0;">Filtros (sincronizados com a URL)</h2>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="f-igreja">Igreja (código ou parte do nome)</label>
+                        <input id="f-igreja" type="text" placeholder="Ex.: 0252, 4016 ou monaco">
+                    </div>
+                    <div class="field">
+                        <label for="f-mes">Competência (MM/AAAA ou AAAA-MM)</label>
+                        <input id="f-mes" type="text" placeholder="Ex.: 10/2025 ou 2025-10">
+                    </div>
+                    <div class="field">
+                        <label for="f-status">Status</label>
+                        <select id="f-status">
+                            <option value="todas">Todas</option>
+                            <option value="nao_resolvidas">Não resolvidas (Pendente + Aguardando)</option>
+                            <option value="pendente">Pendente</option>
+                            <option value="aguardando">Aguardando resposta</option>
+                            <option value="resolvida">Resolvida</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="f-ciente">Ciente do Pastor</label>
+                        <select id="f-ciente">
+                            <option value="">Todos</option>
+                            <option value="sim">Sim (Ciente)</option>
+                            <option value="nao">Não (Não visto)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="f-busca">Busca livre (apontamento, doc, fornecedor, valor)</label>
+                        <input id="f-busca" type="text" placeholder="Ex.: 817318 ou ATIVA">
+                    </div>
+                </div>
+                <div class="actions-row">
+                    <button type="button" id="btn-filtrar" class="btn-primary">Aplicar Filtros</button>
+                    <button type="button" id="btn-limpar-filtros">Limpar Filtros</button>
+                    <button type="button" id="btn-recarregar">Recarregar do Firestore</button>
+                    <button type="button" id="btn-export-csv">Exportar CSV (Filtrado)</button>
+                    <button type="button" id="btn-export-json">Exportar JSON (Filtrado)</button>
+                    <button type="button" id="btn-copiar-json">Copiar JSON</button>
+                </div>
+            </div>
+
+            <!-- RESUMO POR IGREJA (14 UNIDADES) -->
+            <details class="section-toggle" id="sec-resumo-igrejas" open>
+                <summary>Resumo por Igreja (14 unidades — clique em uma unidade para filtrar)</summary>
+                <div id="resumo-igrejas-nota" class="muted" style="margin-bottom:6px;"></div>
+                <div class="table-wrap" style="margin-bottom:0;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Código</th>
+                                <th>Igreja</th>
+                                <th class="num">Total</th>
+                                <th class="num">Pendentes</th>
+                                <th class="num">Sem Ciente</th>
+                                <th class="num">Aguardando</th>
+                                <th class="num">Resolvidas</th>
+                                <th class="num">Valor Pendente</th>
+                                <th>Filtro</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-resumo-igrejas">
+                            <tr><td colspan="9">Carregando unidades...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+
+            <!-- CADASTRAR NOVA PENDÊNCIA -->
+            <details class="section-toggle" id="sec-cadastro">
+                <summary>Cadastrar Nova Pendência Contábil (com prévia e detecção de duplicidade)</summary>
+                <form id="form-cadastro">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="c-igreja">Igreja (obrigatória — unidade específica) *</label>
+                            <select id="c-igreja" required>
+                                <option value="">Selecione uma igreja específica...</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="c-competencia">Competência (AAAA-MM) *</label>
+                            <input id="c-competencia" type="month" required>
+                        </div>
+                        <div class="field">
+                            <label for="c-valor">Valor (R$ — opcional)</label>
+                            <input id="c-valor" type="number" step="0.01" min="0" placeholder="0.00">
+                        </div>
+                        <div class="field">
+                            <label for="c-qtd">Quantidade (opcional, padrão 1)</label>
+                            <input id="c-qtd" type="number" step="1" min="1" placeholder="1">
+                        </div>
+                        <div class="field">
+                            <label for="c-status">Status Inicial *</label>
+                            <select id="c-status" required>
+                                <option value="Pendente">Pendente</option>
+                                <option value="Aguardando">Aguardando</option>
+                                <option value="Resolvido">Resolvido</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field" style="margin-top:8px;">
+                        <label for="c-descricao">Apontamento Completo *</label>
+                        <textarea id="c-descricao" rows="3" required placeholder="Descreva o apontamento completo da pendência contábil..."></textarea>
+                    </div>
+                    <div class="check-row" style="margin-top:6px;">
+                        <input id="c-sec" type="checkbox">
+                        <label for="c-sec">Etiqueta SEC — Somente Secretaria (ocultar do Pastor)</label>
+                    </div>
+                    <div class="actions-row">
+                        <button type="submit" id="btn-previa-cadastro" class="btn-primary">Pré-visualizar Cadastro</button>
+                        <button type="button" id="btn-limpar-cadastro">Limpar Formulário</button>
+                    </div>
+                </form>
+            </details>
+
+            <!-- EDITAR PENDÊNCIA EXISTENTE (ABERTO SOB DEMANDA) -->
+            <div id="edit-panel" class="box hidden" style="border-color: var(--primary);">
+                <h2 style="margin-top:0;" id="edit-panel-title">Editar Pendência Contábil</h2>
+                <form id="form-edicao">
+                    <input type="hidden" id="e-id">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="e-igreja">Igreja *</label>
+                            <select id="e-igreja" required></select>
+                        </div>
+                        <div class="field">
+                            <label for="e-competencia">Competência (AAAA-MM) *</label>
+                            <input id="e-competencia" type="month" required>
+                        </div>
+                        <div class="field">
+                            <label for="e-valor">Valor (R$)</label>
+                            <input id="e-valor" type="number" step="0.01" min="0">
+                        </div>
+                        <div class="field">
+                            <label for="e-qtd">Quantidade</label>
+                            <input id="e-qtd" type="number" step="1" min="1">
+                        </div>
+                        <div class="field">
+                            <label for="e-status">Status *</label>
+                            <select id="e-status" required>
+                                <option value="Pendente">Pendente</option>
+                                <option value="Aguardando">Aguardando</option>
+                                <option value="Resolvido">Resolvido</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field" style="margin-top:8px;">
+                        <label for="e-descricao">Apontamento Completo *</label>
+                        <textarea id="e-descricao" rows="3" required></textarea>
+                    </div>
+                    <div class="field" style="margin-top:8px;">
+                        <label for="e-resposta">Resposta / Justificativa <span id="e-resposta-meta" class="muted"></span></label>
+                        <textarea id="e-resposta" rows="2" placeholder="Opcional"></textarea>
+                    </div>
+                    <div class="actions-row" style="margin-top:6px;">
+                        <label class="check-row"><input id="e-ciente" type="checkbox"> Marcar como "Ciente"</label>
+                        <label class="check-row"><input id="e-sec" type="checkbox"> Somente Secretaria (SEC)</label>
+                    </div>
+                    <div class="actions-row">
+                        <button type="submit" id="btn-previa-edicao" class="btn-primary">Pré-visualizar Alterações (Antes / Depois)</button>
+                        <button type="button" id="btn-fechar-edicao">Cancelar Edição</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- MODO DE CONFRONTO COM O CED PR (SOMENTE LEITURA ATÉ CONFIRMAÇÃO) -->
+            <details class="section-toggle" id="sec-confronto">
+                <summary>Modo de Confronto com o CED PR (somente leitura até confirmação explícita)</summary>
+                <p class="muted" style="margin-top:0;">
+                    Regra: o CED PR é a referência. Itens só no CED PR são candidatos a <strong>adicionar como Pendente</strong>; itens só no Reg655 em aberto são candidatos a <strong>baixar como Resolvido</strong>; pares nos dois sistemas exibem o status atual (permitindo <strong>reabrir como Pendente</strong> se estiverem como Resolvido). Nenhuma gravação é automática.
+                </p>
+                <div class="form-grid" style="margin-bottom:8px;">
+                    <div class="field">
+                        <label for="cf-igreja">Igreja para Confronto *</label>
+                        <select id="cf-igreja">
+                            <option value="">Selecione a igreja do confronto...</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="cf-arquivo">Ou carregar arquivo CSV/TXT (opcional)</label>
+                        <input id="cf-arquivo" type="file" accept=".csv,.txt,text/csv,text/plain">
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="cf-texto">Lista do CED PR — 1 item por linha: <code>competencia;apontamento;valor;quantidade</code> (aceita ponto e vírgula, vírgula CSV ou TAB; competência MM/AAAA ou AAAA-MM)</label>
+                    <textarea id="cf-texto" class="confronto-textarea" placeholder="10/2025;NF 817318 ATIVA TELECOM - falta comprovante;189,90;1&#10;11/2025;Falta extrato bancário novembro;0;1"></textarea>
+                </div>
+                <div class="actions-row">
+                    <button type="button" id="btn-analisar-confronto" class="btn-primary">Analisar Confronto (Somente Leitura)</button>
+                    <button type="button" id="btn-limpar-confronto">Limpar Confronto</button>
+                </div>
+                <div id="cf-resultado" class="hidden" style="margin-top:12px;"></div>
+            </details>
+
+            <!-- BARRA DE AÇÕES EM LOTE -->
+            <div class="box-white" id="batch-bar">
+                <div class="actions-row" style="margin-top:0;">
+                    <span><strong>Ação em Lote:</strong> <span id="batch-count">0</span> selecionado(s)</span>
+                    <label for="batch-status" style="font-size:12px;font-weight:600;">Novo status:</label>
+                    <select id="batch-status" style="padding:4px 6px;border:1px solid var(--border-strong);font-size:12px;">
+                        <option value="Resolvido">Resolvido</option>
+                        <option value="Pendente">Pendente</option>
+                        <option value="Aguardando">Aguardando</option>
+                    </select>
+                    <button type="button" id="btn-previa-lote" class="btn-primary" disabled>Pré-visualizar Mudança em Lote</button>
+                    <button type="button" id="btn-limpar-selecao" disabled>Limpar Seleção</button>
+                    <span id="table-count-info" class="muted" style="margin-left:auto;"></span>
+                </div>
+            </div>
+
+            <!-- TABELA PRINCIPAL DE PENDÊNCIAS -->
+            <div class="table-wrap">
+                <table id="tabela-pendencias">
+                    <thead>
+                        <tr>
+                            <th style="width:28px;text-align:center;">
+                                <input type="checkbox" id="chk-select-all" title="Selecionar todos visíveis">
+                            </th>
+                            <th>ID</th>
+                            <th class="sortable" data-sort="igreja" id="th-sort-igreja">Igreja</th>
+                            <th class="sortable nowrap" data-sort="competencia" id="th-sort-competencia">Competência ▼</th>
+                            <th>Apontamento</th>
+                            <th class="sortable num" data-sort="valor" id="th-sort-valor">Valor</th>
+                            <th class="num">Qtd</th>
+                            <th>Status</th>
+                            <th>Ciente</th>
+                            <th>Resposta do Pastor</th>
+                            <th>Etiqueta</th>
+                            <th>Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-pendencias">
+                        <tr><td colspan="12">Carregando pendências contábeis...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script type="module">
+import {
+    initMusePage,
+    db,
+    getUrlParams,
+    updateUrlParams,
+    toYYYYMM,
+    toMMYYYY,
+    hojeISO,
+    fmtBRL,
+    parseNum,
+    escHtml,
+    extractChurchCode
+} from './js/muse-core.js';
+import { registrarLog } from './js/logger.js';
+import {
+    collection,
+    doc,
+    getDoc,
+    getDocs,
+    addDoc,
+    updateDoc,
+    deleteDoc,
+    serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+
+// --- Utilitários de normalização, datas e comparação ---
+
+function normText(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function normSimple(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+}
+
+function formatMes(raw) {
+    if (!raw) return '—';
+    const mm = toMMYYYY(raw);
+    return mm || String(raw);
+}
+
+function tsToDate(ts) {
+    if (!ts) return null;
+    if (typeof ts.toDate === 'function') return ts.toDate();
+    if (typeof ts === 'object' && typeof ts.seconds === 'number') return new Date(ts.seconds * 1000);
+    if (typeof ts === 'string' || typeof ts === 'number') {
+        const d = new Date(ts);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+}
+
+function fmtDateBR(ts) {
+    const d = tsToDate(ts);
+    return d ? d.toLocaleDateString('pt-BR') : '';
+}
+
+function fmtDateTimeISO(ts) {
+    const d = tsToDate(ts);
+    return d ? d.toISOString() : '';
+}
+
+function normalizeStatusFilter(raw) {
+    const s = normSimple(raw).replace(/\s+/g, '_');
+    if (!s || s === 'todas' || s === 'todos') return 'todas';
+    if (s === 'pendente' || s === 'pendentes') return 'pendente';
+    if (s === 'aguardando' || s === 'aguardando_resposta') return 'aguardando';
+    if (s === 'resolvida' || s === 'resolvido' || s === 'resolvidas' || s === 'resolvidos') return 'resolvida';
+    if (s === 'nao_resolvidas' || s === 'nao_resolvidos' || s === 'abertas' || s === 'em_aberto') return 'nao_resolvidas';
+    return 'todas';
+}
+
+function normalizeCienteFilter(raw) {
+    const s = normSimple(raw);
+    if (s === 'sim' || s === 'true' || s === '1') return 'sim';
+    if (s === 'nao' || s === 'false' || s === '0') return 'nao';
+    return '';
+}
+
+function canonicalStatus(raw) {
+    const s = normSimple(raw);
+    if (s === 'resolvido' || s === 'resolvida') return 'Resolvido';
+    if (s === 'aguardando') return 'Aguardando';
+    return 'Pendente';
+}
+
+function statusBadgeHtml(st) {
+    const c = canonicalStatus(st);
+    if (c === 'Resolvido') return '<span class="badge badge-ok">Resolvido</span>';
+    if (c === 'Aguardando') return '<span class="badge badge-warn">Aguardando</span>';
+    return '<span class="badge badge-err">Pendente</span>';
+}
+
+const STOPWORDS = new Set([
+    'de', 'da', 'do', 'das', 'dos', 'em', 'no', 'na', 'nos', 'nas',
+    'para', 'por', 'com', 'sem', 'uma', 'um', 'que', 'aos', 'aos',
+    'ou', 'ao', 'as', 'os', 'e', 'o', 'a', 'ref', 'referente', 'mes'
+]);
+
+function extractTokens(str) {
+    return new Set(
+        normText(str)
+            .split(' ')
+            .filter(w => w.length >= 3 && !STOPWORDS.has(w))
+    );
+}
+
+function extractDocNumbers(str) {
+    const matches = String(str || '').match(/\d{4,}/g) || [];
+    return new Set(matches.map(n => n.replace(/^0+/, '') || n));
+}
+
+function diceSimilarity(setA, setB) {
+    if (setA.size === 0 && setB.size === 0) return 1;
+    if (setA.size === 0 || setB.size === 0) return 0;
+    let inter = 0;
+    for (const x of setA) if (setB.has(x)) inter++;
+    return (2 * inter) / (setA.size + setB.size);
+}
+
+/**
+ * Pontua semelhança entre dois itens contábeis (0 a 100).
+ * Usado na detecção de duplicidade no cadastro e no confronto CED PR x Reg655.
+ */
+function scoreItemSimilarity(a, b) {
+    const compA = toYYYYMM(a.competencia || '') || String(a.competencia || '').trim();
+    const compB = toYYYYMM(b.competencia || '') || String(b.competencia || '').trim();
+    if (compA && compB && compA !== compB) return { score: 0, reason: '' };
+
+    const textA = normText(a.descricao || '');
+    const textB = normText(b.descricao || '');
+    const centsA = Math.round(parseNum(a.valor) * 100);
+    const centsB = Math.round(parseNum(b.valor) * 100);
+    const sameValor = Math.abs(centsA - centsB) <= 5;
+    const bothHasValor = centsA > 0 && centsB > 0;
+
+    if (textA && textA === textB && sameValor) {
+        return { score: 100, reason: 'Exato (competência, apontamento e valor)' };
+    }
+    if (textA && textA === textB) {
+        return { score: 92, reason: 'Mesmo apontamento e competência (valor diferente)' };
+    }
+
+    const numsA = extractDocNumbers(a.descricao);
+    const numsB = extractDocNumbers(b.descricao);
+    let sharedLongNum = '';
+    for (const n of numsA) {
+        if (n.length >= 4 && numsB.has(n)) {
+            sharedLongNum = n;
+            break;
+        }
+    }
+
+    const tokA = extractTokens(a.descricao);
+    const tokB = extractTokens(b.descricao);
+    const sim = diceSimilarity(tokA, tokB);
+
+    if (sharedLongNum && (sameValor || sim >= 0.35)) {
+        return { score: sameValor ? 88 : 80, reason: `Mesmo nº documento (${sharedLongNum})` };
+    }
+
+    if (textA.length >= 10 && textB.length >= 10 && (textA.includes(textB) || textB.includes(textA))) {
+        if (sameValor || !bothHasValor) {
+            return { score: 85, reason: 'Texto contido + competência' };
+        }
+        return { score: 72, reason: 'Texto contido (valor diferente)' };
+    }
+
+    if (sim >= 0.75 && sameValor) {
+        return { score: Math.round(70 + sim * 18), reason: `Alta similaridade (${Math.round(sim * 100)}%) + valor` };
+    }
+    if (sim >= 0.80) {
+        return { score: Math.round(68 + sim * 12), reason: `Alta similaridade textual (${Math.round(sim * 100)}%)` };
+    }
+    if (bothHasValor && sameValor && sim >= 0.45) {
+        return { score: Math.round(60 + sim * 20), reason: `Mesmo valor + similaridade (${Math.round(sim * 100)}%)` };
+    }
+    if (sharedLongNum && sharedLongNum.length >= 5) {
+        return { score: 70, reason: `Mesmo nº documento (${sharedLongNum})` };
+    }
+
+    return { score: 0, reason: '' };
+}
+
+/** Parser robusto para linhas CSV / ponto-e-vírgula / TAB do CED PR */
+function parseDelimitedLine(line, sep) {
+    const cols = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                cur += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === sep && !inQuotes) {
+            cols.push(cur.trim());
+            cur = '';
+        } else {
+            cur += ch;
+        }
+    }
+    cols.push(cur.trim());
+    return cols;
+}
+
+function parseCedPrInput(rawText) {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const items = [];
+    const warnings = [];
+    let skippedHeader = 0;
+
+    lines.forEach((rawLine, idx) => {
+        const lineNum = idx + 1;
+        const line = rawLine.trim();
+        if (!line) return;
+
+        let sep = ';';
+        if (line.includes('\t')) sep = '\t';
+        else if (line.includes(';')) sep = ';';
+        else if (line.includes(',')) sep = ',';
+
+        const cols = parseDelimitedLine(line, sep);
+
+        // Detectar linha de cabeçalho
+        if (idx === 0 || items.length === 0) {
+            const c0 = normSimple(cols[0] || '');
+            const c1 = normSimple(cols[1] || '');
+            if (
+                (c0.includes('compet') || c0 === 'mes' || c0 === 'ref' || c0 === 'referencia') &&
+                (c1.includes('apont') || c1.includes('desc') || c1.includes('pend') || c1.includes('item'))
+            ) {
+                skippedHeader++;
+                return;
+            }
+        }
+
+        if (cols.length < 2) {
+            warnings.push(`Linha ${lineNum}: formato inválido (esperado ao menos competência e apontamento separados por ";" ou ",").`);
+            return;
+        }
+
+        const compRaw = cols[0];
+        const compYM = toYYYYMM(compRaw);
+        if (!compYM) {
+            warnings.push(`Linha ${lineNum}: competência inválida "${compRaw}" (use MM/AAAA ou AAAA-MM).`);
+            return;
+        }
+
+        // Se separador for vírgula e houve mais de 4 colunas porque o apontamento tinha vírgulas sem aspas:
+        // tenta reconstruir tomando as últimas 1 ou 2 colunas como valor/qtd
+        let desc = '';
+        let valRaw = '0';
+        let qtdRaw = '1';
+
+        if (cols.length === 2) {
+            desc = cols[1];
+        } else if (cols.length === 3) {
+            desc = cols[1];
+            valRaw = cols[2];
+        } else if (cols.length === 4) {
+            desc = cols[1];
+            valRaw = cols[2];
+            qtdRaw = cols[3];
+        } else {
+            // Mais de 4 colunas (ex.: texto com vírgulas não escapadas)
+            const last = cols[cols.length - 1];
+            const prev = cols[cols.length - 2];
+            if (/^\d+$/.test(last) && /^[\sR$0-9.,-]+$/i.test(prev)) {
+                qtdRaw = last;
+                valRaw = prev;
+                desc = cols.slice(1, cols.length - 2).join(sep === ',' ? ', ' : ' ');
+            } else {
+                desc = cols[1];
+                valRaw = cols[2];
+                qtdRaw = cols[3];
+            }
+        }
+
+        desc = String(desc || '').trim();
+        if (!desc) {
+            warnings.push(`Linha ${lineNum}: apontamento vazio.`);
+            return;
+        }
+
+        const valor = parseNum(valRaw);
+        const qtdParsed = parseInt(String(qtdRaw || '').replace(/[^\d]/g, ''), 10);
+        const quantidade = (qtdParsed && qtdParsed > 0) ? qtdParsed : 1;
+
+        items.push({
+            idx: items.length,
+            lineNum,
+            competencia: compYM,
+            descricao: desc,
+            valor,
+            quantidade
+        });
+    });
+
+    return { items, warnings, skippedHeader };
+}
+
+// --- Renderização do Comprovante PDF (idêntico ao pendenciascontabeismaster.html) ---
+
+function buildComprovanteHtml(p) {
+    const valStr = parseNum(p.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const qtdStr = p.quantidade || 1;
+    const statusCanon = canonicalStatus(p.status);
+    let statusColor = '#ef4444';
+    if (statusCanon === 'Resolvido') statusColor = '#10b981';
+    if (statusCanon === 'Aguardando') statusColor = '#f59e0b';
+
+    return `
+        <div class="comprovante-header">
+            <h1 class="comprovante-church">${escHtml(p.igreja || '—')}</h1>
+            <p class="comprovante-subtitle">Comprovante de Pendência Contábil</p>
+        </div>
+
+        <div class="comprovante-card">
+            <div class="comprovante-field">
+                <span class="comprovante-label">Competência</span>
+                <span class="comprovante-value">${escHtml(formatMes(p.competencia))}</span>
+            </div>
+            <div class="comprovante-field">
+                <span class="comprovante-label">Apontamento</span>
+                <span class="comprovante-value">${escHtml(p.descricao || '')}</span>
+            </div>
+            <div class="comprovante-field">
+                <span class="comprovante-label">Valor</span>
+                <span class="comprovante-value">${escHtml(valStr)}</span>
+            </div>
+            <div class="comprovante-field">
+                <span class="comprovante-label">Quantidade</span>
+                <span class="comprovante-value">${escHtml(String(qtdStr))}</span>
+            </div>
+            <div class="comprovante-field">
+                <span class="comprovante-label">Status</span>
+                <span class="comprovante-value" style="color:${statusColor};">${escHtml(statusCanon)}</span>
+            </div>
+            ${p.resposta ? `
+            <div class="comprovante-field" style="margin-top:18px;border-top:1px solid #f1f5f9;padding-top:14px;">
+                <span class="comprovante-label" style="background:#eff6ff;color:#1d4ed8;">Resposta</span>
+                <span class="comprovante-value" style="color:#475569;font-style:italic;">${escHtml(p.resposta)}</span>
+            </div>
+            ` : ''}
+        </div>
+
+        <div class="comprovante-meta">
+            <span>Gerado em: ${escHtml(new Date().toLocaleString('pt-BR'))}</span>
+            <span>Região 655 - Portal AdmReg</span>
+        </div>
+    `;
+}
+
+// --- Inicialização com mesma autenticação e permissão de pendenciascontabeismaster.html ---
+
+const userInfo = await initMusePage({
+    currentHref: 'muse-pendencias-contabeis.html',
+    sourcePage: 'pendenciascontabeismaster.html',
+    requiredPerms: ['admin', 'secretario', 'superintendente']
+});
+
+if (userInfo) {
+    const urlParams = getUrlParams();
+    const isPdfMode = Boolean(urlParams.id) && (urlParams.raw.get('pdf') === '1' || urlParams.raw.get('pdf') === 'true');
+
+    // === MODO COMPROVANTE PDF DIRETO (?id=<docId>&pdf=1) ===
+    if (isPdfMode) {
+        document.getElementById('main-view').classList.add('hidden');
+        document.getElementById('pdf-view').classList.remove('hidden');
+
+        const statusEl = document.getElementById('pdf-status');
+        const areaEl = document.getElementById('comprovante-print-area');
+        const btnBaixar = document.getElementById('btn-pdf-baixar');
+        const btnImprimir = document.getElementById('btn-pdf-imprimir');
+
+        btnImprimir.addEventListener('click', () => window.print());
+
+        try {
+            const snap = await getDoc(doc(db, 'pendencias_contabeis', urlParams.id));
+            if (!snap.exists()) {
+                throw new Error(`Pendência contábil "${urlParams.id}" não encontrada.`);
+            }
+            const p = { id: snap.id, ...snap.data() };
+            document.title = `Comprovante de Pendência - ${p.igreja || ''}`;
+            areaEl.innerHTML = buildComprovanteHtml(p);
+            areaEl.classList.remove('hidden');
+
+            const safeIgreja = normText(p.igreja || 'igreja').replace(/\s+/g, '_').slice(0, 32);
+            const safeComp = String(p.competencia || 'SD').replace(/[^0-9A-Za-z_-]/g, '-');
+            const filename = `Comprovante_Pendencia_${safeIgreja}_${safeComp}_${p.id.slice(0, 6)}.pdf`;
+
+            btnBaixar.disabled = false;
+            btnBaixar.addEventListener('click', () => {
+                if (!window.html2pdf) {
+                    window.print();
+                    return;
+                }
+                const opt = {
+                    margin: [10, 10, 10, 10],
+                    filename,
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 2, useCORS: true, scrollY: 0, scrollX: 0 },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                };
+                window.html2pdf().set(opt).from(areaEl).save();
+            });
+
+            statusEl.className = 'alert alert-ok no-print';
+            statusEl.textContent = `Comprovante pronto (${p.igreja || '—'} · ${formatMes(p.competencia)} · ID ${p.id}). Use "Baixar PDF" ou "Imprimir".`;
+        } catch (err) {
+            statusEl.className = 'alert alert-err no-print';
+            statusEl.textContent = 'Erro ao carregar comprovante: ' + (err.message || err);
+        }
+    } else {
+        // === MODO GESTÃO COMPLETA ===
+        const msgBox = document.getElementById('msg-box');
+        const confirmPanel = document.getElementById('confirm-panel');
+        const kpiBar = document.getElementById('kpi-bar');
+        const tbodyResumo = document.getElementById('tbody-resumo-igrejas');
+        const resumoNota = document.getElementById('resumo-igrejas-nota');
+        const tbodyPend = document.getElementById('tbody-pendencias');
+
+        const fIgreja = document.getElementById('f-igreja');
+        const fMes = document.getElementById('f-mes');
+        const fStatus = document.getElementById('f-status');
+        const fCiente = document.getElementById('f-ciente');
+        const fBusca = document.getElementById('f-busca');
+
+        const cIgreja = document.getElementById('c-igreja');
+        const cComp = document.getElementById('c-competencia');
+        const cValor = document.getElementById('c-valor');
+        const cQtd = document.getElementById('c-qtd');
+        const cStatus = document.getElementById('c-status');
+        const cDesc = document.getElementById('c-descricao');
+        const cSec = document.getElementById('c-sec');
+
+        const editPanel = document.getElementById('edit-panel');
+        const eId = document.getElementById('e-id');
+        const eIgreja = document.getElementById('e-igreja');
+        const eComp = document.getElementById('e-competencia');
+        const eValor = document.getElementById('e-valor');
+        const eQtd = document.getElementById('e-qtd');
+        const eStatus = document.getElementById('e-status');
+        const eDesc = document.getElementById('e-descricao');
+        const eResp = document.getElementById('e-resposta');
+        const eRespMeta = document.getElementById('e-resposta-meta');
+        const eCiente = document.getElementById('e-ciente');
+        const eSec = document.getElementById('e-sec');
+
+        const cfIgreja = document.getElementById('cf-igreja');
+        const cfTexto = document.getElementById('cf-texto');
+        const cfArquivo = document.getElementById('cf-arquivo');
+        const cfResultado = document.getElementById('cf-resultado');
+
+        const chkSelectAll = document.getElementById('chk-select-all');
+        const batchCountEl = document.getElementById('batch-count');
+        const batchStatusSel = document.getElementById('batch-status');
+        const btnPreviaLote = document.getElementById('btn-previa-lote');
+        const btnLimparSel = document.getElementById('btn-limpar-selecao');
+        const tableCountInfo = document.getElementById('table-count-info');
+
+        let churches = [];        // [{ id, codigo, nome, tipo, label }]
+        let pastoresList = [];    // [{ id, nome, telefone, igreja, funcao }]
+        let pendenciasList = [];  // [{ id, ... }]
+        let selectedIds = new Set();
+
+        let sortState = { field: 'competencia', dir: 'desc' }; // 'igreja' | 'competencia' | 'valor'
+        let lastConfronto = null; // { igrejaNome, parsed, onlyCed, onlyRegOpen, pairs }
+
+        const logUser = {
+            email: userInfo.email,
+            nome: userInfo.nome,
+            igreja: userInfo.igrejaNome
+        };
+
+        function setMsg(type, text) {
+            msgBox.className = `alert alert-${type}`;
+            msgBox.textContent = text;
+        }
+
+        function closeConfirmPanel() {
+            confirmPanel.className = 'hidden';
+            confirmPanel.innerHTML = '';
+        }
+
+        function showConfirmPanel(html, isDanger = false) {
+            confirmPanel.className = isDanger ? 'preview-panel-warn' : 'preview-panel';
+            confirmPanel.innerHTML = html;
+            confirmPanel.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+        }
+
+        function resolveChurch(rawIgreja) {
+            const raw = String(rawIgreja || '').trim();
+            if (!raw) return { codigo: '', nome: '', label: '—' };
+
+            const exact = churches.find(c => c.nome === raw);
+            if (exact) return exact;
+
+            const nRaw = normSimple(raw);
+            const byNorm = churches.find(c => normSimple(c.nome) === nRaw || normSimple(c.label) === nRaw);
+            if (byNorm) return byNorm;
+
+            const code = extractChurchCode(raw);
+            if (code) {
+                const codeNoZero = code.replace(/^0+/, '');
+                const byCode = churches.find(c => c.codigo === code || (codeNoZero && c.codigo.replace(/^0+/, '') === codeNoZero));
+                if (byCode) return byCode;
+            }
+
+            return { codigo: code || '—', nome: raw, label: code ? `${code} - ${raw}` : raw };
+        }
+
+        function matchChurchAccentInsensitive(filterVal, churchObj, rawIgreja) {
+            if (!filterVal) return true;
+            const f = normSimple(filterVal);
+            const fNoZero = f.replace(/^0+/, '');
+            const cod = normSimple(churchObj.codigo || '');
+            const codNoZero = cod.replace(/^0+/, '');
+            const nome = normSimple(churchObj.nome || rawIgreja || '');
+            const label = normSimple(churchObj.label || rawIgreja || '');
+
+            if (/^\d+$/.test(f)) {
+                return cod === f || (fNoZero && codNoZero === fNoZero);
+            }
+            return label.includes(f) || nome.includes(f) || cod.includes(f);
+        }
+
+        function findExactChurchFromFilter(filterVal) {
+            if (!filterVal) return null;
+            const matches = churches.filter(c => matchChurchAccentInsensitive(filterVal, c, c.nome));
+            return matches.length === 1 ? matches[0] : null;
+        }
+
+        function populateChurchSelects() {
+            const optionsHtml = churches.map(c =>
+                `<option value="${escHtml(c.nome)}">${escHtml(c.label)}</option>`
+            ).join('');
+
+            const prevC = cIgreja.value;
+            const prevE = eIgreja.value;
+            const prevCf = cfIgreja.value;
+
+            cIgreja.innerHTML = '<option value="">Selecione uma igreja específica...</option>' + optionsHtml;
+            eIgreja.innerHTML = '<option value="">Selecione a igreja...</option>' + optionsHtml;
+            cfIgreja.innerHTML = '<option value="">Selecione a igreja do confronto...</option>' + optionsHtml;
+
+            if (prevC) cIgreja.value = prevC;
+            if (prevE) eIgreja.value = prevE;
+            if (prevCf) cfIgreja.value = prevCf;
+        }
+
+        function syncChurchPreselectionsFromFilter() {
+            const matched = findExactChurchFromFilter(fIgreja.value.trim());
+            if (matched) {
+                if (!cIgreja.value) cIgreja.value = matched.nome;
+                if (!cfIgreja.value) cfIgreja.value = matched.nome;
+            }
+        }
+
+        async function carregarTudo({ applyUrlFilters = false } = {}) {
+            setMsg('info', 'Carregando igrejas, pastores e pendências contábeis...');
+            try {
+                const [snapIg, snapPast, snapPend] = await Promise.all([
+                    getDocs(collection(db, 'igrejas')),
+                    getDocs(collection(db, 'pastores')),
+                    getDocs(collection(db, 'pendencias_contabeis'))
+                ]);
+
+                churches = [];
+                snapIg.forEach(d => {
+                    const data = d.data() || {};
+                    const codigo = String(data.codigo || '').trim();
+                    const nome = String(data.nome || '').trim();
+                    if (!nome) return;
+                    churches.push({
+                        id: d.id,
+                        codigo,
+                        nome,
+                        tipo: data.tipo || '',
+                        label: codigo ? `${codigo} - ${nome}` : nome
+                    });
+                });
+                churches.sort((a, b) => {
+                    const na = parseInt(a.codigo, 10);
+                    const nb = parseInt(b.codigo, 10);
+                    if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+                    return a.nome.localeCompare(b.nome, 'pt-BR');
+                });
+                populateChurchSelects();
+
+                pastoresList = [];
+                snapPast.forEach(d => pastoresList.push({ id: d.id, ...d.data() }));
+
+                pendenciasList = [];
+                snapPend.forEach(d => {
+                    const data = d.data() || {};
+                    pendenciasList.push({ id: d.id, ...data });
+                });
+
+                // Limpa seleção de IDs que não existem mais
+                const validIds = new Set(pendenciasList.map(p => p.id));
+                for (const sid of Array.from(selectedIds)) {
+                    if (!validIds.has(sid)) selectedIds.delete(sid);
+                }
+
+                if (applyUrlFilters) {
+                    const params = getUrlParams();
+                    fIgreja.value = params.igreja || '';
+                    fMes.value = params.mes || '';
+                    fStatus.value = normalizeStatusFilter(params.status);
+                    fCiente.value = normalizeCienteFilter(params.raw.get('ciente'));
+                    fBusca.value = params.busca || '';
+
+                    if (params.modo === 'confronto') {
+                        document.getElementById('sec-confronto').open = true;
+                    }
+                    syncChurchPreselectionsFromFilter();
+                }
+
+                setMsg('ok', `${pendenciasList.length} pendência(s) contábil(is) carregada(s) em ${churches.length} unidade(s).`);
+                renderAll();
+
+                // Se já existe um confronto aberto, re-executa em modo somente leitura para atualizar os grupos
+                if (lastConfronto && cfIgreja.value && cfTexto.value.trim()) {
+                    executarAnaliseConfronto();
+                }
+            } catch (err) {
+                console.error('Erro ao carregar pendências contábeis:', err);
+                setMsg('err', 'Erro ao carregar dados do Firestore: ' + (err.message || err));
+            }
+        }
+
+        function matchNonChurchFilters(p, { ignoreStatus = false } = {}) {
+            const mesYM = toYYYYMM(fMes.value.trim());
+            const statusF = fStatus.value;
+            const cienteF = fCiente.value;
+            const busca = normSimple(fBusca.value.trim());
+            const ch = resolveChurch(p.igreja);
+
+            if (mesYM) {
+                const pComp = toYYYYMM(p.competencia || '') || String(p.competencia || '').trim();
+                if (pComp !== mesYM) return false;
+            }
+
+            if (!ignoreStatus) {
+                const st = canonicalStatus(p.status);
+                if (statusF === 'pendente' && st !== 'Pendente') return false;
+                if (statusF === 'aguardando' && st !== 'Aguardando') return false;
+                if (statusF === 'resolvida' && st !== 'Resolvido') return false;
+                if (statusF === 'nao_resolvidas' && st === 'Resolvido') return false;
+            }
+
+            if (cienteF === 'sim' && !p.ciente) return false;
+            if (cienteF === 'nao' && p.ciente) return false;
+
+            if (busca) {
+                const valNum = parseNum(p.valor);
+                const valPt = valNum.toFixed(2).replace('.', ',');
+                const valBrl = fmtBRL(valNum);
+                const hay = normSimple([
+                    p.id,
+                    ch.codigo,
+                    ch.nome,
+                    p.igreja,
+                    p.competencia,
+                    formatMes(p.competencia),
+                    p.descricao,
+                    p.resposta,
+                    p.status,
+                    p.sec ? 'sec secretaria' : '',
+                    String(valNum),
+                    valPt,
+                    valBrl
+                ].join(' '));
+                if (!hay.includes(busca)) return false;
+            }
+
+            return true;
+        }
+
+        function getFiltrados() {
+            const igFilter = fIgreja.value.trim();
+            const list = pendenciasList.filter(p => {
+                const ch = resolveChurch(p.igreja);
+                if (!matchChurchAccentInsensitive(igFilter, ch, p.igreja)) return false;
+                return matchNonChurchFilters(p);
+            });
+
+            // Ordenação
+            const dir = sortState.dir === 'asc' ? 1 : -1;
+            list.sort((a, b) => {
+                if (sortState.field === 'igreja') {
+                    const ca = resolveChurch(a.igreja);
+                    const cb = resolveChurch(b.igreja);
+                    const cmp = ca.label.localeCompare(cb.label, 'pt-BR', { numeric: true });
+                    if (cmp !== 0) return cmp * dir;
+                } else if (sortState.field === 'valor') {
+                    const diff = parseNum(a.valor) - parseNum(b.valor);
+                    if (Math.abs(diff) > 0.0001) return (diff > 0 ? 1 : -1) * dir;
+                } else {
+                    // competencia (padrão)
+                    const compA = toYYYYMM(a.competencia || '') || String(a.competencia || '');
+                    const compB = toYYYYMM(b.competencia || '') || String(b.competencia || '');
+                    if (compA !== compB) return compA.localeCompare(compB) * dir;
+                }
+                // Desempate: criação mais recente primeiro (igual pendenciascontabeismaster.html)
+                const tA = tsToDate(a.criadoEm)?.getTime() || 0;
+                const tB = tsToDate(b.criadoEm)?.getTime() || 0;
+                if (tA !== tB) return tB - tA;
+                return String(a.id).localeCompare(String(b.id));
+            });
+
+            return list;
+        }
+
+        function calcMetrics(list) {
+            let total = list.length;
+            let pendentes = 0;
+            let semCiente = 0;
+            let aguardando = 0;
+            let resolvidas = 0;
+            let valorPendente = 0;
+
+            for (const p of list) {
+                const st = canonicalStatus(p.status);
+                if (st === 'Resolvido') {
+                    resolvidas++;
+                } else if (st === 'Aguardando') {
+                    aguardando++;
+                    if (!p.ciente) semCiente++;
+                    valorPendente += parseNum(p.valor);
+                } else {
+                    pendentes++;
+                    if (!p.ciente) semCiente++;
+                    valorPendente += parseNum(p.valor);
+                }
+            }
+            return { total, pendentes, semCiente, aguardando, resolvidas, valorPendente };
+        }
+
+        function updateSortHeaders() {
+            const labels = {
+                igreja: 'Igreja',
+                competencia: 'Competência',
+                valor: 'Valor'
+            };
+            for (const [key, text] of Object.entries(labels)) {
+                const th = document.getElementById(`th-sort-${key}`);
+                if (!th) continue;
+                const arrow = sortState.field === key ? (sortState.dir === 'asc' ? ' ▲' : ' ▼') : '';
+                th.textContent = text + arrow;
+            }
+        }
+
+        function renderKPIs(filtrados) {
+            const m = calcMetrics(filtrados);
+            const isStatusFiltered = fStatus.value !== 'todas';
+            let scopeNote = '';
+            if (isStatusFiltered) {
+                const igFilter = fIgreja.value.trim();
+                const scopeList = pendenciasList.filter(p => {
+                    const ch = resolveChurch(p.igreja);
+                    return matchChurchAccentInsensitive(igFilter, ch, p.igreja) && matchNonChurchFilters(p, { ignoreStatus: true });
+                });
+                const ms = calcMetrics(scopeList);
+                scopeNote = `<div class="muted" style="font-size:11px;">Escopo sem filtro de status: ${ms.total} total</div>`;
+            }
+
+            kpiBar.innerHTML = `
+                <div class="kpi-item">
+                    <div class="kpi-label">Total Lançado</div>
+                    <div class="kpi-val" id="kpi-total">${m.total}</div>
+                    ${scopeNote}
+                </div>
+                <div class="kpi-item">
+                    <div class="kpi-label">Pendentes / Sem Ciente</div>
+                    <div class="kpi-val" id="kpi-pendentes" style="color:var(--err-fg);">${m.pendentes} pendente(s)</div>
+                    <div class="muted" style="font-size:11px;">Sem ciente (abertas): <strong id="kpi-sem-ciente">${m.semCiente}</strong></div>
+                </div>
+                <div class="kpi-item">
+                    <div class="kpi-label">Aguardando Resposta</div>
+                    <div class="kpi-val" id="kpi-aguardando" style="color:var(--warn-fg);">${m.aguardando}</div>
+                </div>
+                <div class="kpi-item">
+                    <div class="kpi-label">Resolvidas</div>
+                    <div class="kpi-val" id="kpi-resolvidas" style="color:var(--ok-fg);">${m.resolvidas}</div>
+                </div>
+                <div class="kpi-item">
+                    <div class="kpi-label">Valor Pendente Total</div>
+                    <div class="kpi-val" id="kpi-valor-pendente" style="color:var(--err-fg);">${fmtBRL(m.valorPendente)}</div>
+                </div>
+            `;
+        }
+
+        function renderResumoIgrejas() {
+            // Aplica filtros de mês, ciente e busca (mantendo todas as 14 unidades visíveis para troca rápida)
+            const baseList = pendenciasList.filter(p => matchNonChurchFilters(p, { ignoreStatus: true }));
+            const activeFilters = [];
+            if (fMes.value.trim()) activeFilters.push(`Competência: ${fMes.value.trim()}`);
+            if (fCiente.value) activeFilters.push(`Ciente: ${fCiente.value}`);
+            if (fBusca.value.trim()) activeFilters.push(`Busca: "${fBusca.value.trim()}"`);
+
+            resumoNota.textContent = activeFilters.length
+                ? `Contagem considerando filtros ativos (${activeFilters.join(' · ')}). Clique em uma igreja para filtrar.`
+                : 'Contagem geral de todas as pendências cadastradas por unidade. Clique em uma linha para filtrar.';
+
+            const map = new Map();
+            for (const c of churches) {
+                map.set(c.nome, { church: c, items: [] });
+            }
+            for (const p of baseList) {
+                const ch = resolveChurch(p.igreja);
+                const key = ch.nome || p.igreja || '(Sem igreja)';
+                if (!map.has(key)) {
+                    map.set(key, { church: ch, items: [] });
+                }
+                map.get(key).items.push(p);
+            }
+
+            const currentIgFilter = fIgreja.value.trim();
+            const rows = [];
+            let sumTotal = 0, sumPend = 0, sumSemC = 0, sumAguard = 0, sumRes = 0, sumVal = 0;
+
+            for (const { church, items } of map.values()) {
+                const m = calcMetrics(items);
+                sumTotal += m.total;
+                sumPend += m.pendentes;
+                sumSemC += m.semCiente;
+                sumAguard += m.aguardando;
+                sumRes += m.resolvidas;
+                sumVal += m.valorPendente;
+
+                const isActive = currentIgFilter && matchChurchAccentInsensitive(currentIgFilter, church, church.nome);
+                const filterToken = church.codigo || church.nome;
+
+                rows.push(`
+                    <tr class="church-row-clickable ${isActive ? 'church-row-active' : ''}" data-filter-igreja="${escHtml(filterToken)}">
+                        <td class="mono nowrap">${escHtml(church.codigo || '—')}</td>
+                        <td>${escHtml(church.nome)}</td>
+                        <td class="num">${m.total}</td>
+                        <td class="num" style="${m.pendentes > 0 ? 'color:var(--err-fg);font-weight:700;' : ''}">${m.pendentes}</td>
+                        <td class="num">${m.semCiente}</td>
+                        <td class="num" style="${m.aguardando > 0 ? 'color:var(--warn-fg);font-weight:700;' : ''}">${m.aguardando}</td>
+                        <td class="num" style="${m.resolvidas > 0 ? 'color:var(--ok-fg);' : ''}">${m.resolvidas}</td>
+                        <td class="num" style="${m.valorPendente > 0 ? 'color:var(--err-fg);font-weight:700;' : ''}">${fmtBRL(m.valorPendente)}</td>
+                        <td class="nowrap">
+                            <button type="button" class="btn-sm" data-filter-igreja="${escHtml(filterToken)}">${isActive ? 'Filtrada' : 'Filtrar'}</button>
+                        </td>
+                    </tr>
+                `);
+            }
+
+            rows.push(`
+                <tr class="church-row-clickable" data-filter-igreja="" style="font-weight:700;background:#e2e8f0;">
+                    <td class="mono">TODAS</td>
+                    <td>Todas as unidades (${map.size})</td>
+                    <td class="num">${sumTotal}</td>
+                    <td class="num">${sumPend}</td>
+                    <td class="num">${sumSemC}</td>
+                    <td class="num">${sumAguard}</td>
+                    <td class="num">${sumRes}</td>
+                    <td class="num">${fmtBRL(sumVal)}</td>
+                    <td class="nowrap"><button type="button" class="btn-sm" data-filter-igreja="">Ver Todas</button></td>
+                </tr>
+            `);
+
+            tbodyResumo.innerHTML = rows.join('');
+        }
+
+        function updateBatchBar(visibleList) {
+            const visibleIds = new Set(visibleList.map(p => p.id));
+            let selectedVisible = 0;
+            for (const id of selectedIds) {
+                if (visibleIds.has(id)) selectedVisible++;
+            }
+
+            batchCountEl.textContent = String(selectedIds.size);
+            btnPreviaLote.disabled = selectedIds.size === 0;
+            btnLimparSel.disabled = selectedIds.size === 0;
+            chkSelectAll.checked = visibleList.length > 0 && selectedVisible === visibleList.length;
+            chkSelectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleList.length;
+            tableCountInfo.textContent = `Exibindo ${visibleList.length} de ${pendenciasList.length} registro(s)`;
+        }
+
+        function renderTabela(filtrados) {
+            updateSortHeaders();
+            updateBatchBar(filtrados);
+
+            if (filtrados.length === 0) {
+                tbodyPend.innerHTML = '<tr><td colspan="12">Nenhuma pendência contábil encontrada para os filtros aplicados.</td></tr>';
+                return;
+            }
+
+            tbodyPend.innerHTML = filtrados.map(p => {
+                const ch = resolveChurch(p.igreja);
+                const st = canonicalStatus(p.status);
+                const checked = selectedIds.has(p.id) ? 'checked' : '';
+                const pdfUrl = `muse-pendencias-contabeis.html?id=${encodeURIComponent(p.id)}&pdf=1`;
+
+                const cienteHtml = p.ciente
+                    ? `<span class="badge badge-ok" title="Ciente por ${escHtml(p.cientePor || '')}">Ciente${fmtDateBR(p.cienteEm) ? ' (' + escHtml(fmtDateBR(p.cienteEm)) + ')' : ''}</span>`
+                    : '<span class="muted">Não visto</span>';
+
+                const respMeta = (p.resposta && (p.respostaPor || p.respostaEm))
+                    ? `<div class="muted" style="font-size:11px;margin-top:2px;">${escHtml(fmtDateBR(p.respostaEm))}${p.respostaPor ? ' · ' + escHtml(p.respostaPor) : ''}</div>`
+                    : '';
+                const respHtml = p.resposta
+                    ? `${escHtml(p.resposta)}${respMeta}`
+                    : '<span class="muted">—</span>';
+
+                const secHtml = p.sec
+                    ? '<span class="badge badge-info">SEC</span>'
+                    : '<span class="muted">—</span>';
+
+                const quickBtns = [];
+                if (st !== 'Resolvido') {
+                    quickBtns.push(`<button type="button" class="btn-sm btn-ok" data-status-id="${escHtml(p.id)}" data-status-to="Resolvido">→ Resolvido</button>`);
+                }
+                if (st !== 'Aguardando') {
+                    quickBtns.push(`<button type="button" class="btn-sm" data-status-id="${escHtml(p.id)}" data-status-to="Aguardando">→ Aguardando</button>`);
+                }
+                if (st !== 'Pendente') {
+                    quickBtns.push(`<button type="button" class="btn-sm" data-status-id="${escHtml(p.id)}" data-status-to="Pendente">→ Pendente</button>`);
+                }
+
+                return `
+                    <tr>
+                        <td style="text-align:center;">
+                            <input type="checkbox" class="row-chk" data-id="${escHtml(p.id)}" ${checked}>
+                        </td>
+                        <td class="mono nowrap">${escHtml(p.id)}</td>
+                        <td class="nowrap"><strong>${escHtml(ch.label)}</strong></td>
+                        <td class="nowrap">${escHtml(formatMes(p.competencia))}</td>
+                        <td class="apontamento-cell">${escHtml(p.descricao || '')}</td>
+                        <td class="num">${fmtBRL(p.valor)}</td>
+                        <td class="num">${escHtml(String(p.quantidade || 1))}</td>
+                        <td class="nowrap">${statusBadgeHtml(st)}</td>
+                        <td class="nowrap">${cienteHtml}</td>
+                        <td class="resposta-cell">${respHtml}</td>
+                        <td class="nowrap">${secHtml}</td>
+                        <td class="nowrap">
+                            <div style="display:flex;flex-wrap:wrap;gap:4px;">
+                                ${quickBtns.join('')}
+                                <button type="button" class="btn-sm" data-edit-id="${escHtml(p.id)}">Editar</button>
+                                <a href="${pdfUrl}" target="_blank" class="btn btn-sm">PDF</a>
+                                <button type="button" class="btn-sm" data-wa-id="${escHtml(p.id)}">WhatsApp</button>
+                                <button type="button" class="btn-sm btn-danger" data-del-id="${escHtml(p.id)}">Excluir</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderAll() {
+            const filtrados = getFiltrados();
+            renderKPIs(filtrados);
+            renderResumoIgrejas();
+            renderTabela(filtrados);
+        }
+
+        // --- Sincronização de filtros com a URL ---
+
+        function aplicarFiltros() {
+            const st = fStatus.value;
+            updateUrlParams({
+                igreja: fIgreja.value.trim(),
+                mes: fMes.value.trim(),
+                status: st === 'todas' ? '' : st,
+                ciente: fCiente.value,
+                busca: fBusca.value.trim()
+            });
+            syncChurchPreselectionsFromFilter();
+            renderAll();
+        }
+
+        document.getElementById('btn-filtrar').addEventListener('click', aplicarFiltros);
+        [fIgreja, fMes, fBusca].forEach(el => el.addEventListener('keydown', e => {
+            if (e.key === 'Enter') aplicarFiltros();
+        }));
+        [fStatus, fCiente].forEach(el => el.addEventListener('change', aplicarFiltros));
+
+        document.getElementById('btn-limpar-filtros').addEventListener('click', () => {
+            fIgreja.value = '';
+            fMes.value = '';
+            fStatus.value = 'todas';
+            fCiente.value = '';
+            fBusca.value = '';
+            aplicarFiltros();
+        });
+
+        document.getElementById('btn-recarregar').addEventListener('click', () => carregarTudo({ applyUrlFilters: false }));
+
+        // Clique na tabela resumo por igreja
+        tbodyResumo.addEventListener('click', (e) => {
+            const target = e.target.closest('[data-filter-igreja]');
+            if (!target) return;
+            fIgreja.value = target.dataset.filterIgreja || '';
+            const exact = findExactChurchFromFilter(fIgreja.value);
+            if (exact) {
+                cIgreja.value = exact.nome;
+                cfIgreja.value = exact.nome;
+            }
+            aplicarFiltros();
+        });
+
+        // Ordenação clicando no cabeçalho
+        document.querySelectorAll('#tabela-pendencias th.sortable').forEach(th => {
+            th.addEventListener('click', () => {
+                const field = th.dataset.sort;
+                if (sortState.field === field) {
+                    sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+                } else {
+                    sortState.field = field;
+                    sortState.dir = field === 'igreja' ? 'asc' : 'desc';
+                }
+                renderTabela(getFiltrados());
+            });
+        });
+
+        // --- Exportação CSV e JSON ---
+
+        function buildExportRows(list) {
+            return list.map(p => {
+                const ch = resolveChurch(p.igreja);
+                return {
+                    id: p.id,
+                    igrejaCodigo: ch.codigo || '',
+                    igreja: p.igreja || ch.nome || '',
+                    competencia: p.competencia || '',
+                    competenciaBR: formatMes(p.competencia),
+                    descricao: p.descricao || '',
+                    valor: parseNum(p.valor),
+                    quantidade: parseInt(p.quantidade, 10) || 1,
+                    status: canonicalStatus(p.status),
+                    ciente: Boolean(p.ciente),
+                    cienteEm: fmtDateTimeISO(p.cienteEm),
+                    cientePor: p.cientePor || '',
+                    resposta: p.resposta || '',
+                    respostaEm: fmtDateTimeISO(p.respostaEm),
+                    respostaPor: p.respostaPor || '',
+                    sec: Boolean(p.sec),
+                    criadoEm: fmtDateTimeISO(p.criadoEm),
+                    criadoPor: p.criadoPor || ''
+                };
+            });
+        }
+
+        document.getElementById('btn-export-csv').addEventListener('click', () => {
+            const rows = buildExportRows(getFiltrados());
+            const headers = [
+                'ID', 'Codigo Igreja', 'Igreja', 'Competencia (MM/AAAA)', 'Competencia (AAAA-MM)',
+                'Apontamento', 'Valor (R$)', 'Quantidade', 'Status', 'Ciente', 'Ciente Em', 'Ciente Por',
+                'Resposta do Pastor', 'Resposta Em', 'Resposta Por', 'Etiqueta SEC', 'Criado Em', 'Criado Por'
+            ];
+            const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const numBr = (v) => parseNum(v).toFixed(2).replace('.', ',');
+            const lines = [headers.map(csvCell).join(';')];
+            for (const r of rows) {
+                lines.push([
+                    r.id, r.igrejaCodigo, r.igreja, r.competenciaBR, r.competencia,
+                    r.descricao, numBr(r.valor), r.quantidade, r.status,
+                    r.ciente ? 'Sim' : 'Não', r.cienteEm, r.cientePor,
+                    r.resposta, r.respostaEm, r.respostaPor,
+                    r.sec ? 'SEC' : '', r.criadoEm, r.criadoPor
+                ].map(csvCell).join(';'));
+            }
+            const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `pendencias_contabeis_${hojeISO()}.csv`;
+            a.click();
+            setMsg('ok', `CSV exportado com ${rows.length} registro(s).`);
+        });
+
+        function buildExportJsonPayload() {
+            const filtrados = getFiltrados();
+            return {
+                geradoEm: new Date().toISOString(),
+                filtros: {
+                    igreja: fIgreja.value.trim() || null,
+                    mes: fMes.value.trim() || null,
+                    status: fStatus.value,
+                    ciente: fCiente.value || null,
+                    busca: fBusca.value.trim() || null
+                },
+                resumo: calcMetrics(filtrados),
+                total: filtrados.length,
+                registros: buildExportRows(filtrados)
+            };
+        }
+
+        document.getElementById('btn-export-json').addEventListener('click', () => {
+            const payload = buildExportJsonPayload();
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `pendencias_contabeis_${hojeISO()}.json`;
+            a.click();
+            setMsg('ok', `JSON exportado com ${payload.total} registro(s).`);
+        });
+
+        document.getElementById('btn-copiar-json').addEventListener('click', async () => {
+            const payload = buildExportJsonPayload();
+            try {
+                await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+                setMsg('ok', `JSON com ${payload.total} registro(s) copiado para a área de transferência.`);
+            } catch {
+                setMsg('warn', 'Não foi possível copiar automaticamente. Use o botão "Exportar JSON (Filtrado)".');
+            }
+        });
+
+        // --- OPERAÇÃO 1: CADASTRAR NOVA PENDÊNCIA (COM PRÉVIA E ALERTA DE DUPLICIDADE) ---
+
+        function resetFormCadastro() {
+            const matched = findExactChurchFromFilter(fIgreja.value.trim());
+            cIgreja.value = matched ? matched.nome : '';
+            cComp.value = hojeISO().slice(0, 7);
+            cValor.value = '';
+            cQtd.value = '';
+            cStatus.value = 'Pendente';
+            cDesc.value = '';
+            cSec.checked = false;
+        }
+        resetFormCadastro();
+        document.getElementById('btn-limpar-cadastro').addEventListener('click', () => {
+            resetFormCadastro();
+            closeConfirmPanel();
+        });
+
+        function findPossibleDuplicates(igrejaNome, competencia, descricao, valor) {
+            const candidate = { competencia, descricao, valor };
+            const dups = [];
+            for (const p of pendenciasList) {
+                if (normSimple(p.igreja) !== normSimple(igrejaNome)) continue;
+                const res = scoreItemSimilarity(candidate, p);
+                if (res.score >= 65) {
+                    dups.push({ item: p, score: res.score, reason: res.reason });
+                }
+            }
+            dups.sort((a, b) => b.score - a.score);
+            return dups;
+        }
+
+        document.getElementById('form-cadastro').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const igrejaNome = cIgreja.value.trim();
+            const comp = cComp.value.trim();
+            const val = cValor.value !== '' ? parseFloat(cValor.value) : 0;
+            const qtd = cQtd.value !== '' ? parseInt(cQtd.value, 10) : 1;
+            const status = canonicalStatus(cStatus.value);
+            const desc = cDesc.value.trim();
+            const sec = cSec.checked;
+
+            if (!igrejaNome) {
+                setMsg('err', 'Selecione uma igreja específica para cadastrar uma nova pendência.');
+                return;
+            }
+            if (!comp || !desc) {
+                setMsg('err', 'Competência e apontamento são obrigatórios.');
+                return;
+            }
+
+            const ch = resolveChurch(igrejaNome);
+            const duplicates = findPossibleDuplicates(igrejaNome, comp, desc, val);
+
+            const dupHtml = duplicates.length > 0 ? `
+                <div class="alert alert-err" style="margin-top:8px;">
+                    <strong>ALERTA DE POSSÍVEL DUPLICIDADE (${duplicates.length} registro(s) parecido(s) encontrado(s) nesta igreja e competência):</strong>
+                    <table style="margin-top:6px;">
+                        <thead>
+                            <tr><th>ID</th><th>Competência</th><th>Apontamento Existente</th><th class="num">Valor</th><th>Status</th><th>Motivo</th></tr>
+                        </thead>
+                        <tbody>
+                            ${duplicates.map(d => `
+                                <tr>
+                                    <td class="mono nowrap">${escHtml(d.item.id)}</td>
+                                    <td class="nowrap">${escHtml(formatMes(d.item.competencia))}</td>
+                                    <td class="apontamento-cell">${escHtml(d.item.descricao || '')}</td>
+                                    <td class="num">${fmtBRL(d.item.valor)}</td>
+                                    <td class="nowrap">${statusBadgeHtml(d.item.status)}</td>
+                                    <td>${escHtml(d.reason)} (${d.score}%)</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            ` : '<div class="alert alert-ok" style="margin-top:8px;">Nenhuma duplicidade detectada nesta igreja e competência.</div>';
+
+            showConfirmPanel(`
+                <h2 style="margin-top:0;">Prévia de Cadastro — Nova Pendência Contábil</h2>
+                <table>
+                    <tbody>
+                        <tr><th style="width:160px;">Igreja</th><td><strong>${escHtml(ch.label)}</strong> (gravado como: <code>${escHtml(igrejaNome)}</code>)</td></tr>
+                        <tr><th>Competência</th><td>${escHtml(formatMes(comp))} (<code>${escHtml(comp)}</code>)</td></tr>
+                        <tr><th>Apontamento</th><td class="apontamento-cell">${escHtml(desc)}</td></tr>
+                        <tr><th>Valor</th><td>${fmtBRL(val)}</td></tr>
+                        <tr><th>Quantidade</th><td>${qtd}</td></tr>
+                        <tr><th>Status Inicial</th><td>${statusBadgeHtml(status)}</td></tr>
+                        <tr><th>Etiqueta SEC</th><td>${sec ? '<span class="badge badge-info">SEC (Oculto do Pastor)</span>' : 'Não'}</td></tr>
+                    </tbody>
+                </table>
+                ${dupHtml}
+                <div class="actions-row">
+                    <button type="button" id="btn-conf-cadastrar" class="btn-ok">${duplicates.length > 0 ? 'Confirmar Mesmo Assim e Gravar' : 'Confirmar e Gravar Cadastro'}</button>
+                    <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                </div>
+            `, duplicates.length > 0);
+
+            document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+            document.getElementById('btn-conf-cadastrar').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                btn.textContent = 'Gravando...';
+                try {
+                    const payload = {
+                        igreja: igrejaNome,
+                        competencia: comp,
+                        valor: isNaN(val) ? 0 : val,
+                        quantidade: (qtd && qtd > 0) ? qtd : 1,
+                        status,
+                        descricao: desc,
+                        ciente: false,
+                        cienteEm: null,
+                        cientePor: null,
+                        resposta: '',
+                        respostaEm: null,
+                        respostaPor: null,
+                        sec,
+                        criadoEm: serverTimestamp(),
+                        criadoPor: userInfo.email
+                    };
+                    const ref = await addDoc(collection(db, 'pendencias_contabeis'), payload);
+                    await registrarLog({
+                        modulo: 'pendencias_contabeis',
+                        acao: 'CRIAR',
+                        resumo: `Cadastrou pendência contábil para ${ch.label} (${formatMes(comp)}, ${fmtBRL(payload.valor)}, ${status}) — ${desc.slice(0, 120)}`,
+                        detalhes: { ...payload, criadoEm: new Date().toISOString() },
+                        docId: ref.id,
+                        usuario: logUser
+                    });
+                    closeConfirmPanel();
+                    cValor.value = '';
+                    cQtd.value = '';
+                    cDesc.value = '';
+                    cSec.checked = false;
+                    await carregarTudo();
+                    setMsg('ok', `Pendência contábil cadastrada com sucesso (ID: ${ref.id}).`);
+                } catch (err) {
+                    setMsg('err', 'Erro ao cadastrar pendência: ' + (err.message || err));
+                    btn.disabled = false;
+                    btn.textContent = 'Confirmar e Gravar Cadastro';
+                }
+            });
+        });
+
+        // --- OPERAÇÃO 2: EDITAR REGISTRO (COM PRÉVIA ANTES / DEPOIS) ---
+
+        function abrirEdicao(id) {
+            const p = pendenciasList.find(x => x.id === id);
+            if (!p) return;
+            closeConfirmPanel();
+
+            eId.value = p.id;
+            document.getElementById('edit-panel-title').textContent = `Editar Pendência Contábil — ID ${p.id}`;
+
+            // Garante que o valor de p.igreja exista no select mesmo em caso legado
+            const hasOpt = Array.from(eIgreja.options).some(o => o.value === p.igreja);
+            if (!hasOpt && p.igreja) {
+                const opt = document.createElement('option');
+                opt.value = p.igreja;
+                opt.textContent = p.igreja;
+                eIgreja.appendChild(opt);
+            }
+            eIgreja.value = p.igreja || '';
+            eComp.value = toYYYYMM(p.competencia || '') || p.competencia || '';
+            eValor.value = parseNum(p.valor);
+            eQtd.value = parseInt(p.quantidade, 10) || 1;
+            eStatus.value = canonicalStatus(p.status);
+            eDesc.value = p.descricao || '';
+            eResp.value = p.resposta || '';
+            eCiente.checked = Boolean(p.ciente);
+            eSec.checked = Boolean(p.sec);
+
+            if (p.resposta && (p.respostaPor || p.respostaEm)) {
+                eRespMeta.textContent = `(última em ${fmtDateBR(p.respostaEm) || '—'} por ${p.respostaPor || '—'})`;
+            } else {
+                eRespMeta.textContent = '';
+            }
+
+            editPanel.classList.remove('hidden');
+            editPanel.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+        }
+
+        document.getElementById('btn-fechar-edicao').addEventListener('click', () => {
+            editPanel.classList.add('hidden');
+            closeConfirmPanel();
+        });
+
+        document.getElementById('form-edicao').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const id = eId.value;
+            const orig = pendenciasList.find(x => x.id === id);
+            if (!orig) return;
+
+            const novo = {
+                igreja: eIgreja.value.trim(),
+                competencia: eComp.value.trim(),
+                valor: eValor.value !== '' ? parseFloat(eValor.value) : 0,
+                quantidade: eQtd.value !== '' ? parseInt(eQtd.value, 10) : 1,
+                status: canonicalStatus(eStatus.value),
+                descricao: eDesc.value.trim(),
+                resposta: eResp.value.trim(),
+                ciente: eCiente.checked,
+                sec: eSec.checked
+            };
+
+            const origNorm = {
+                igreja: orig.igreja || '',
+                competencia: orig.competencia || '',
+                valor: parseNum(orig.valor),
+                quantidade: parseInt(orig.quantidade, 10) || 1,
+                status: canonicalStatus(orig.status),
+                descricao: orig.descricao || '',
+                resposta: orig.resposta || '',
+                ciente: Boolean(orig.ciente),
+                sec: Boolean(orig.sec)
+            };
+
+            const campos = [
+                { key: 'igreja', label: 'Igreja', fmt: v => resolveChurch(v).label },
+                { key: 'competencia', label: 'Competência', fmt: v => formatMes(v) },
+                { key: 'descricao', label: 'Apontamento', fmt: v => v },
+                { key: 'valor', label: 'Valor', fmt: v => fmtBRL(v) },
+                { key: 'quantidade', label: 'Quantidade', fmt: v => String(v) },
+                { key: 'status', label: 'Status', fmt: v => v },
+                { key: 'ciente', label: 'Ciente', fmt: v => v ? 'Sim' : 'Não' },
+                { key: 'resposta', label: 'Resposta', fmt: v => v || '—' },
+                { key: 'sec', label: 'Etiqueta SEC', fmt: v => v ? 'Sim (SEC)' : 'Não' }
+            ];
+
+            let changedCount = 0;
+            const diffRows = campos.map(c => {
+                const a = origNorm[c.key];
+                const b = novo[c.key];
+                const changed = String(a) !== String(b);
+                if (changed) changedCount++;
+                return `
+                    <tr>
+                        <th>${escHtml(c.label)}</th>
+                        <td class="apontamento-cell">${escHtml(c.fmt(a))}</td>
+                        <td class="apontamento-cell ${changed ? 'diff-changed' : ''}">${escHtml(c.fmt(b))}${changed ? ' (ALTERADO)' : ''}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            showConfirmPanel(`
+                <h2 style="margin-top:0;">Prévia de Edição (Antes / Depois) — ID <span class="mono">${escHtml(id)}</span></h2>
+                ${changedCount === 0 ? '<div class="alert alert-warn">Nenhum campo foi alterado.</div>' : `<p class="muted" style="margin-top:0;">${changedCount} campo(s) alterado(s), destacados em amarelo.</p>`}
+                <table>
+                    <thead><tr><th>Campo</th><th>Antes</th><th>Depois</th></tr></thead>
+                    <tbody>${diffRows}</tbody>
+                </table>
+                <div class="actions-row">
+                    <button type="button" id="btn-conf-editar" class="btn-ok" ${changedCount === 0 ? 'disabled' : ''}>Confirmar e Salvar Alterações</button>
+                    <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                </div>
+            `);
+
+            document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+            document.getElementById('btn-conf-editar').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                btn.textContent = 'Salvando...';
+                try {
+                    const payload = {
+                        igreja: novo.igreja,
+                        competencia: novo.competencia,
+                        valor: isNaN(novo.valor) ? 0 : novo.valor,
+                        quantidade: (novo.quantidade && novo.quantidade > 0) ? novo.quantidade : 1,
+                        status: novo.status,
+                        descricao: novo.descricao,
+                        resposta: novo.resposta,
+                        ciente: novo.ciente,
+                        sec: novo.sec
+                    };
+
+                    if (novo.ciente !== Boolean(orig.ciente)) {
+                        payload.cienteEm = novo.ciente ? serverTimestamp() : null;
+                        payload.cientePor = novo.ciente ? userInfo.email : null;
+                    }
+                    if (novo.resposta !== (orig.resposta || '')) {
+                        payload.respostaEm = serverTimestamp();
+                        payload.respostaPor = userInfo.email;
+                    }
+
+                    await updateDoc(doc(db, 'pendencias_contabeis', id), payload);
+                    await registrarLog({
+                        modulo: 'pendencias_contabeis',
+                        acao: 'EDITAR',
+                        resumo: `Editou pendência contábil de ${resolveChurch(novo.igreja).label} (${formatMes(novo.competencia)}, ${fmtBRL(novo.valor)}, ${novo.status})`,
+                        detalhes: { antes: origNorm, depois: novo },
+                        docId: id,
+                        usuario: logUser
+                    });
+
+                    editPanel.classList.add('hidden');
+                    closeConfirmPanel();
+                    await carregarTudo();
+                    setMsg('ok', `Pendência ${id} atualizada com sucesso.`);
+                } catch (err) {
+                    setMsg('err', 'Erro ao atualizar pendência: ' + (err.message || err));
+                    btn.disabled = false;
+                    btn.textContent = 'Confirmar e Salvar Alterações';
+                }
+            });
+        });
+
+        // --- OPERAÇÃO 3: MUDAR STATUS INDIVIDUAL NA LINHA ---
+
+        function abrirConfirmacaoStatus(id, novoStatus) {
+            const p = pendenciasList.find(x => x.id === id);
+            if (!p) return;
+            const ch = resolveChurch(p.igreja);
+            const atual = canonicalStatus(p.status);
+            const destino = canonicalStatus(novoStatus);
+
+            showConfirmPanel(`
+                <h2 style="margin-top:0;">Confirmar Mudança de Status</h2>
+                <table>
+                    <tbody>
+                        <tr><th style="width:160px;">ID</th><td class="mono">${escHtml(p.id)}</td></tr>
+                        <tr><th>Igreja</th><td><strong>${escHtml(ch.label)}</strong></td></tr>
+                        <tr><th>Competência</th><td>${escHtml(formatMes(p.competencia))}</td></tr>
+                        <tr><th>Apontamento</th><td class="apontamento-cell">${escHtml(p.descricao || '')}</td></tr>
+                        <tr><th>Valor / Qtd</th><td>${fmtBRL(p.valor)} (Qtd: ${p.quantidade || 1})</td></tr>
+                        <tr><th>Alteração de Status</th><td>${statusBadgeHtml(atual)} &rarr; ${statusBadgeHtml(destino)}</td></tr>
+                    </tbody>
+                </table>
+                <div class="actions-row">
+                    <button type="button" id="btn-conf-status" class="btn-ok">Confirmar Status para ${escHtml(destino)}</button>
+                    <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                </div>
+            `);
+
+            document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+            document.getElementById('btn-conf-status').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                btn.textContent = 'Gravando...';
+                try {
+                    await updateDoc(doc(db, 'pendencias_contabeis', p.id), { status: destino });
+                    await registrarLog({
+                        modulo: 'pendencias_contabeis',
+                        acao: 'STATUS',
+                        resumo: `Alterou status de ${ch.label} (${formatMes(p.competencia)}, ${fmtBRL(p.valor)}) de ${atual} para ${destino} — ${(p.descricao || '').slice(0, 100)}`,
+                        detalhes: {
+                            igreja: p.igreja,
+                            competencia: p.competencia,
+                            descricao: p.descricao,
+                            valor: parseNum(p.valor),
+                            statusAnterior: atual,
+                            statusNovo: destino
+                        },
+                        docId: p.id,
+                        usuario: logUser
+                    });
+                    closeConfirmPanel();
+                    await carregarTudo();
+                    setMsg('ok', `Status da pendência ${p.id} alterado de ${atual} para ${destino}.`);
+                } catch (err) {
+                    setMsg('err', 'Erro ao alterar status: ' + (err.message || err));
+                    btn.disabled = false;
+                    btn.textContent = `Confirmar Status para ${destino}`;
+                }
+            });
+        }
+
+        // --- OPERAÇÃO 4: MUDANÇA DE STATUS EM LOTE ---
+
+        chkSelectAll.addEventListener('change', () => {
+            const visible = getFiltrados();
+            if (chkSelectAll.checked) {
+                visible.forEach(p => selectedIds.add(p.id));
+            } else {
+                visible.forEach(p => selectedIds.delete(p.id));
+            }
+            renderTabela(visible);
+        });
+
+        btnLimparSel.addEventListener('click', () => {
+            selectedIds.clear();
+            renderTabela(getFiltrados());
+        });
+
+        btnPreviaLote.addEventListener('click', () => {
+            const destino = canonicalStatus(batchStatusSel.value);
+            const selecionados = pendenciasList.filter(p => selectedIds.has(p.id));
+            if (selecionados.length === 0) return;
+
+            const alteraveis = selecionados.filter(p => canonicalStatus(p.status) !== destino);
+            const jaNoStatus = selecionados.length - alteraveis.length;
+
+            const rowsHtml = selecionados.map(p => {
+                const ch = resolveChurch(p.igreja);
+                const atual = canonicalStatus(p.status);
+                const semMudanca = atual === destino;
+                return `
+                    <tr>
+                        <td class="mono nowrap">${escHtml(p.id)}</td>
+                        <td class="nowrap">${escHtml(ch.label)}</td>
+                        <td class="nowrap">${escHtml(formatMes(p.competencia))}</td>
+                        <td class="apontamento-cell">${escHtml(p.descricao || '')}</td>
+                        <td class="num">${fmtBRL(p.valor)}</td>
+                        <td class="nowrap">${statusBadgeHtml(atual)} &rarr; ${semMudanca ? '<span class="muted">(já está neste status)</span>' : statusBadgeHtml(destino)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            showConfirmPanel(`
+                <h2 style="margin-top:0;">Prévia de Mudança de Status em Lote &rarr; ${escHtml(destino)}</h2>
+                <p style="margin-top:0;">
+                    <strong>${selecionados.length}</strong> registro(s) selecionado(s):
+                    <strong>${alteraveis.length}</strong> será(ão) alterado(s)${jaNoStatus > 0 ? ` (${jaNoStatus} já está(ão) como ${destino} e serão ignorados)` : ''}.
+                </p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>ID</th><th>Igreja</th><th>Competência</th><th>Apontamento</th><th class="num">Valor</th><th>Transição</th></tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                    </table>
+                </div>
+                <div class="actions-row">
+                    <button type="button" id="btn-conf-lote" class="btn-ok" ${alteraveis.length === 0 ? 'disabled' : ''}>Confirmar Alteração em Lote (${alteraveis.length} itens)</button>
+                    <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                </div>
+            `);
+
+            document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+            document.getElementById('btn-conf-lote').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                btn.textContent = 'Processando lote...';
+                let okCount = 0;
+                const erros = [];
+                for (const p of alteraveis) {
+                    try {
+                        const atual = canonicalStatus(p.status);
+                        const ch = resolveChurch(p.igreja);
+                        await updateDoc(doc(db, 'pendencias_contabeis', p.id), { status: destino });
+                        await registrarLog({
+                            modulo: 'pendencias_contabeis',
+                            acao: 'STATUS',
+                            resumo: `[LOTE] Alterou status de ${ch.label} (${formatMes(p.competencia)}, ${fmtBRL(p.valor)}) de ${atual} para ${destino}`,
+                            detalhes: {
+                                lote: true,
+                                totalLote: alteraveis.length,
+                                igreja: p.igreja,
+                                competencia: p.competencia,
+                                descricao: p.descricao,
+                                valor: parseNum(p.valor),
+                                statusAnterior: atual,
+                                statusNovo: destino
+                            },
+                            docId: p.id,
+                            usuario: logUser
+                        });
+                        okCount++;
+                    } catch (err) {
+                        erros.push(`${p.id}: ${err.message || err}`);
+                    }
+                }
+                selectedIds.clear();
+                closeConfirmPanel();
+                await carregarTudo();
+                if (erros.length > 0) {
+                    setMsg('warn', `Lote finalizado: ${okCount} atualizado(s), ${erros.length} erro(s): ${erros.join('; ')}`);
+                } else {
+                    setMsg('ok', `Lote concluído: ${okCount} pendência(s) alterada(s) para ${destino}.`);
+                }
+            });
+        });
+
+        // --- OPERAÇÃO 5: EXCLUIR REGISTRO (CONFIRMAÇÃO EXPLÍCITA COM REGISTRO COMPLETO) ---
+
+        function abrirConfirmacaoExclusao(id) {
+            const p = pendenciasList.find(x => x.id === id);
+            if (!p) return;
+            const ch = resolveChurch(p.igreja);
+            const st = canonicalStatus(p.status);
+
+            showConfirmPanel(`
+                <h2 style="margin-top:0;color:var(--err-fg);">Confirmar Exclusão Permanente</h2>
+                <div class="alert alert-err">Esta ação remove o documento permanentemente da coleção <code>pendencias_contabeis</code> e não pode ser desfeita.</div>
+                <table>
+                    <tbody>
+                        <tr><th style="width:160px;">ID do Documento</th><td class="mono">${escHtml(p.id)}</td></tr>
+                        <tr><th>Igreja</th><td><strong>${escHtml(ch.label)}</strong></td></tr>
+                        <tr><th>Competência</th><td>${escHtml(formatMes(p.competencia))}</td></tr>
+                        <tr><th>Apontamento</th><td class="apontamento-cell">${escHtml(p.descricao || '')}</td></tr>
+                        <tr><th>Valor</th><td>${fmtBRL(p.valor)}</td></tr>
+                        <tr><th>Quantidade</th><td>${p.quantidade || 1}</td></tr>
+                        <tr><th>Status</th><td>${statusBadgeHtml(st)}</td></tr>
+                        <tr><th>Ciente</th><td>${p.ciente ? `Sim (${fmtDateBR(p.cienteEm) || '—'} · ${escHtml(p.cientePor || '')})` : 'Não visto'}</td></tr>
+                        <tr><th>Resposta do Pastor</th><td class="apontamento-cell">${escHtml(p.resposta || '—')}</td></tr>
+                        <tr><th>Etiqueta SEC</th><td>${p.sec ? 'Sim (SEC)' : 'Não'}</td></tr>
+                    </tbody>
+                </table>
+                <div class="actions-row">
+                    <button type="button" id="btn-conf-excluir" class="btn-danger">Confirmar Exclusão Permanente</button>
+                    <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                </div>
+            `, true);
+
+            document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+            document.getElementById('btn-conf-excluir').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                btn.textContent = 'Excluindo...';
+                try {
+                    await deleteDoc(doc(db, 'pendencias_contabeis', p.id));
+                    await registrarLog({
+                        modulo: 'pendencias_contabeis',
+                        acao: 'EXCLUIR',
+                        resumo: `Excluiu pendência contábil de ${ch.label} (${formatMes(p.competencia)}, ${fmtBRL(p.valor)}, ${st}) — ${(p.descricao || '').slice(0, 120)}`,
+                        detalhes: {
+                            igreja: p.igreja,
+                            competencia: p.competencia,
+                            descricao: p.descricao,
+                            valor: parseNum(p.valor),
+                            quantidade: p.quantidade || 1,
+                            status: st,
+                            ciente: Boolean(p.ciente),
+                            resposta: p.resposta || '',
+                            sec: Boolean(p.sec)
+                        },
+                        docId: p.id,
+                        usuario: logUser
+                    });
+                    selectedIds.delete(p.id);
+                    closeConfirmPanel();
+                    await carregarTudo();
+                    setMsg('ok', `Pendência ${p.id} excluída permanentemente.`);
+                } catch (err) {
+                    setMsg('err', 'Erro ao excluir pendência: ' + (err.message || err));
+                    btn.disabled = false;
+                    btn.textContent = 'Confirmar Exclusão Permanente';
+                }
+            });
+        }
+
+        // --- OPERAÇÃO 7: ENVIAR PARA WHATSAPP DO PASTOR (SEMPRE COM CONFIRMAÇÃO ANTES) ---
+
+        function abrirConfirmacaoWhatsApp(id) {
+            const p = pendenciasList.find(x => x.id === id);
+            if (!p) return;
+            const ch = resolveChurch(p.igreja);
+            const st = canonicalStatus(p.status);
+            const valStr = parseNum(p.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            const qtdStr = p.quantidade || 1;
+
+            // Mesma regra de pendenciascontabeismaster.html (linhas 638-662)
+            const pastor = pastoresList.find(pst => {
+                const pIgs = Array.isArray(pst.igreja) ? pst.igreja : (pst.igreja ? [pst.igreja] : []);
+                return pIgs.some(ig => normSimple(ig) === normSimple(p.igreja)) && pst.funcao === 'Pastor Titular';
+            });
+
+            const telRaw = pastor && pastor.telefone ? String(pastor.telefone) : '';
+            const telDigits = telRaw.replace(/\D/g, '');
+            let formattedTel = '';
+            if (telDigits) {
+                formattedTel = telDigits.startsWith('55') ? telDigits : (telDigits.length >= 10 ? '55' : '') + telDigits;
+            }
+
+            const msgText = `Olá, Pastor! Segue abaixo a pendência contábil da sua igreja:
+
+*Igreja:* ${p.igreja}
+*Competência:* ${formatMes(p.competencia)}
+*Apontamento:* ${p.descricao}
+*Valor:* ${valStr}
+*Quantidade:* ${qtdStr}
+*Status Atual:* ${st}
+
+Por gentileza, acesse o portal de pendências para responder ou marcar como ciente.`;
+
+            const waUrl = formattedTel
+                ? `https://api.whatsapp.com/send?phone=${formattedTel}&text=${encodeURIComponent(msgText)}`
+                : `https://api.whatsapp.com/send?text=${encodeURIComponent(msgText)}`;
+
+            showConfirmPanel(`
+                <h2 style="margin-top:0;">Confirmar Envio para WhatsApp do Pastor</h2>
+                <p style="margin-top:0;">
+                    <strong>Igreja:</strong> ${escHtml(ch.label)}<br>
+                    <strong>Pastor Titular:</strong> ${pastor ? escHtml(pastor.nome || '—') : '<span class="muted">Não encontrado no cadastro</span>'}<br>
+                    <strong>Telefone:</strong> ${formattedTel ? `<span class="mono">${escHtml(telRaw)} (+${escHtml(formattedTel)})</span>` : '<span class="badge badge-warn">Sem telefone cadastrado — abrirá seleção manual no WhatsApp</span>'}
+                </p>
+                <div style="font-size:12px;font-weight:600;">Prévia exata da mensagem:</div>
+                <pre class="wa-preview-text">${escHtml(msgText)}</pre>
+                <div class="actions-row">
+                    <a href="${escHtml(waUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ok" id="btn-conf-wa">Confirmar e Abrir WhatsApp</a>
+                    <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                </div>
+            `);
+
+            document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+            document.getElementById('btn-conf-wa').addEventListener('click', () => {
+                setMsg('info', `WhatsApp aberto para confirmação manual (${ch.label}).`);
+            });
+        }
+
+        // Delegação de eventos na tabela principal
+        tbodyPend.addEventListener('change', (e) => {
+            const chk = e.target.closest('input.row-chk');
+            if (!chk) return;
+            const id = chk.dataset.id;
+            if (chk.checked) selectedIds.add(id);
+            else selectedIds.delete(id);
+            updateBatchBar(getFiltrados());
+        });
+
+        tbodyPend.addEventListener('click', (e) => {
+            const stBtn = e.target.closest('button[data-status-id]');
+            if (stBtn) {
+                abrirConfirmacaoStatus(stBtn.dataset.statusId, stBtn.dataset.statusTo);
+                return;
+            }
+            const edBtn = e.target.closest('button[data-edit-id]');
+            if (edBtn) {
+                abrirEdicao(edBtn.dataset.editId);
+                return;
+            }
+            const waBtn = e.target.closest('button[data-wa-id]');
+            if (waBtn) {
+                abrirConfirmacaoWhatsApp(waBtn.dataset.waId);
+                return;
+            }
+            const delBtn = e.target.closest('button[data-del-id]');
+            if (delBtn) {
+                abrirConfirmacaoExclusao(delBtn.dataset.delId);
+                return;
+            }
+        });
+
+        // --- MODO DE CONFRONTO COM O CED PR ---
+
+        cfArquivo.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                cfTexto.value = String(reader.result || '');
+                setMsg('info', `Arquivo "${file.name}" carregado no campo de confronto. Clique em "Analisar Confronto (Somente Leitura)".`);
+            };
+            reader.readAsText(file, 'UTF-8');
+        });
+
+        function executarAnaliseConfronto() {
+            const igrejaNome = cfIgreja.value.trim();
+            if (!igrejaNome) {
+                setMsg('err', 'Selecione uma igreja específica para executar o confronto com o CED PR.');
+                return;
+            }
+            const raw = cfTexto.value.trim();
+            if (!raw) {
+                setMsg('err', 'Cole a lista do CED PR (1 item por linha) antes de analisar.');
+                return;
+            }
+
+            const parsed = parseCedPrInput(raw);
+            const ch = resolveChurch(igrejaNome);
+
+            // Registros atuais desta igreja no Reg655 (todos os status, para detectar também pares já Resolvidos)
+            const regItems = pendenciasList.filter(p => normSimple(p.igreja) === normSimple(igrejaNome));
+
+            // Bipartite greedy matching pelo maior score (>= 68)
+            const candidatePairs = [];
+            for (const cItem of parsed.items) {
+                for (const rItem of regItems) {
+                    const m = scoreItemSimilarity(cItem, rItem);
+                    if (m.score >= 68) {
+                        // Desempate leve: prefere item ainda aberto no Reg655 e mesma quantidade
+                        const openBonus = canonicalStatus(rItem.status) !== 'Resolvido' ? 0.5 : 0;
+                        const qtdBonus = (parseInt(rItem.quantidade, 10) || 1) === cItem.quantidade ? 0.2 : 0;
+                        candidatePairs.push({
+                            cItem,
+                            rItem,
+                            score: m.score,
+                            sortScore: m.score + openBonus + qtdBonus,
+                            reason: m.reason
+                        });
+                    }
+                }
+            }
+            candidatePairs.sort((a, b) => b.sortScore - a.sortScore);
+
+            const matchedCed = new Set();
+            const matchedReg = new Set();
+            const pairs = [];
+
+            for (const cand of candidatePairs) {
+                if (matchedCed.has(cand.cItem.idx) || matchedReg.has(cand.rItem.id)) continue;
+                matchedCed.add(cand.cItem.idx);
+                matchedReg.add(cand.rItem.id);
+                pairs.push(cand);
+            }
+
+            const onlyCed = parsed.items.filter(c => !matchedCed.has(c.idx));
+            const onlyRegOpen = regItems.filter(r => !matchedReg.has(r.id) && canonicalStatus(r.status) !== 'Resolvido');
+
+            lastConfronto = { igrejaNome, church: ch, parsed, onlyCed, onlyRegOpen, pairs };
+            renderResultadoConfronto();
+        }
+
+        function renderResultadoConfronto() {
+            if (!lastConfronto) {
+                cfResultado.classList.add('hidden');
+                cfResultado.innerHTML = '';
+                return;
+            }
+            const { church, parsed, onlyCed, onlyRegOpen, pairs } = lastConfronto;
+            const pairsResolvidos = pairs.filter(x => canonicalStatus(x.rItem.status) === 'Resolvido').length;
+
+            const warningsHtml = parsed.warnings.length > 0 ? `
+                <div class="alert alert-warn">
+                    <strong>Avisos na leitura (${parsed.warnings.length} linha(s) ignorada(s)):</strong>
+                    <ul style="margin:4px 0 0 18px;padding:0;">
+                        ${parsed.warnings.map(w => `<li>${escHtml(w)}</li>`).join('')}
+                    </ul>
+                </div>
+            ` : '';
+
+            const g1Rows = onlyCed.length === 0
+                ? '<tr><td colspan="5">Nenhum item exclusivo do CED PR.</td></tr>'
+                : onlyCed.map((it, i) => `
+                    <tr>
+                        <td style="text-align:center;"><input type="checkbox" class="cf-g1-chk" data-idx="${i}"></td>
+                        <td class="nowrap">${escHtml(formatMes(it.competencia))}</td>
+                        <td class="apontamento-cell">${escHtml(it.descricao)}</td>
+                        <td class="num">${fmtBRL(it.valor)}</td>
+                        <td class="num">${it.quantidade}</td>
+                    </tr>
+                `).join('');
+
+            const g2Rows = onlyRegOpen.length === 0
+                ? '<tr><td colspan="7">Nenhum item em aberto exclusivo do Reg655.</td></tr>'
+                : onlyRegOpen.map(r => `
+                    <tr>
+                        <td style="text-align:center;"><input type="checkbox" class="cf-g2-chk" data-id="${escHtml(r.id)}"></td>
+                        <td class="mono nowrap">${escHtml(r.id)}</td>
+                        <td class="nowrap">${escHtml(formatMes(r.competencia))}</td>
+                        <td class="apontamento-cell">${escHtml(r.descricao || '')}</td>
+                        <td class="num">${fmtBRL(r.valor)}</td>
+                        <td class="num">${r.quantidade || 1}</td>
+                        <td class="nowrap">${statusBadgeHtml(r.status)}</td>
+                    </tr>
+                `).join('');
+
+            const g3Rows = pairs.length === 0
+                ? '<tr><td colspan="7">Nenhum par encontrado entre CED PR e Reg655.</td></tr>'
+                : pairs.map(pair => {
+                    const r = pair.rItem;
+                    const c = pair.cItem;
+                    const st = canonicalStatus(r.status);
+                    const sameDesc = normText(c.descricao) === normText(r.descricao);
+                    const sameVal = Math.abs(parseNum(c.valor) - parseNum(r.valor)) <= 0.01;
+                    return `
+                        <tr style="${st === 'Resolvido' ? 'background:#fef3c7;' : ''}">
+                            <td style="text-align:center;"><input type="checkbox" class="cf-g3-chk" data-id="${escHtml(r.id)}"></td>
+                            <td class="mono nowrap">${escHtml(r.id)}</td>
+                            <td class="nowrap">${statusBadgeHtml(st)}${st === 'Resolvido' ? '<div class="muted" style="font-size:11px;">Candidato a reabrir</div>' : ''}</td>
+                            <td class="nowrap">${escHtml(formatMes(r.competencia))}</td>
+                            <td class="apontamento-cell">
+                                <div><strong>Reg655:</strong> ${escHtml(r.descricao || '')}</div>
+                                ${!sameDesc ? `<div class="muted" style="margin-top:3px;"><strong>CED PR:</strong> ${escHtml(c.descricao)}</div>` : ''}
+                            </td>
+                            <td class="num">
+                                ${fmtBRL(r.valor)}
+                                ${!sameVal ? `<div class="muted" style="font-size:11px;">CED: ${fmtBRL(c.valor)}</div>` : ''}
+                            </td>
+                            <td class="nowrap">${pair.score}% (${escHtml(pair.reason)})</td>
+                        </tr>
+                    `;
+                }).join('');
+
+            cfResultado.classList.remove('hidden');
+            cfResultado.innerHTML = `
+                <div class="alert alert-info">
+                    <strong>Confronto Somente Leitura — ${escHtml(church.label)}</strong>:
+                    ${parsed.items.length} item(ns) do CED PR analisado(s)
+                    ${parsed.skippedHeader ? '(1 cabeçalho ignorado)' : ''} ·
+                    <strong>${onlyCed.length}</strong> só no CED PR ·
+                    <strong>${onlyRegOpen.length}</strong> só no Reg655 em aberto ·
+                    <strong>${pairs.length}</strong> par(es) nos dois sistemas${pairsResolvidos > 0 ? ` (${pairsResolvidos} marcado(s) como Resolvido no Reg655)` : ''}.
+                    Nenhuma alteração foi gravada.
+                </div>
+                ${warningsHtml}
+
+                <h3>Grupo 1 — Só no CED PR (Candidatos a Adicionar como Pendente): ${onlyCed.length}</h3>
+                <div class="actions-row" style="margin:4px 0 6px;">
+                    <button type="button" class="btn-sm" id="btn-cf-g1-all">Selecionar Todos (Grupo 1)</button>
+                    <button type="button" class="btn-sm btn-primary" id="btn-cf-g1-previa" ${onlyCed.length === 0 ? 'disabled' : ''}>Pré-visualizar Adição como Pendente</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width:28px;">Sel</th>
+                                <th>Competência</th>
+                                <th>Apontamento (CED PR)</th>
+                                <th class="num">Valor</th>
+                                <th class="num">Qtd</th>
+                            </tr>
+                        </thead>
+                        <tbody>${g1Rows}</tbody>
+                    </table>
+                </div>
+
+                <h3>Grupo 2 — Só no Reg655 em Aberto (Candidatos a Baixar como Resolvido): ${onlyRegOpen.length}</h3>
+                <div class="actions-row" style="margin:4px 0 6px;">
+                    <button type="button" class="btn-sm" id="btn-cf-g2-all">Selecionar Todos (Grupo 2)</button>
+                    <button type="button" class="btn-sm btn-ok" id="btn-cf-g2-previa" ${onlyRegOpen.length === 0 ? 'disabled' : ''}>Pré-visualizar Baixa para Resolvido</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width:28px;">Sel</th>
+                                <th>ID</th>
+                                <th>Competência</th>
+                                <th>Apontamento (Reg655)</th>
+                                <th class="num">Valor</th>
+                                <th class="num">Qtd</th>
+                                <th>Status Atual</th>
+                            </tr>
+                        </thead>
+                        <tbody>${g2Rows}</tbody>
+                    </table>
+                </div>
+
+                <h3>Grupo 3 — Presentes nos Dois Sistemas (Pares): ${pairs.length}</h3>
+                <div class="actions-row" style="margin:4px 0 6px;">
+                    <button type="button" class="btn-sm" id="btn-cf-g3-resolvidos">Selecionar Pares com Status Resolvido (${pairsResolvidos})</button>
+                    <button type="button" class="btn-sm btn-primary" id="btn-cf-g3-reabrir" ${pairs.length === 0 ? 'disabled' : ''}>Pré-visualizar Reabertura como Pendente</button>
+                    <button type="button" class="btn-sm" id="btn-cf-g3-aguardando" ${pairs.length === 0 ? 'disabled' : ''}>Pré-visualizar Mudar para Aguardando</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width:28px;">Sel</th>
+                                <th>ID Reg655</th>
+                                <th>Status Reg655</th>
+                                <th>Competência</th>
+                                <th>Apontamento</th>
+                                <th class="num">Valor</th>
+                                <th>Correspondência</th>
+                            </tr>
+                        </thead>
+                        <tbody>${g3Rows}</tbody>
+                    </table>
+                </div>
+            `;
+
+            // Eventos dos botões do confronto (todos exigem prévia + confirmação antes de gravar)
+            document.getElementById('btn-cf-g1-all')?.addEventListener('click', () => {
+                const chks = cfResultado.querySelectorAll('.cf-g1-chk');
+                const allChecked = Array.from(chks).every(c => c.checked);
+                chks.forEach(c => { c.checked = !allChecked; });
+            });
+
+            document.getElementById('btn-cf-g2-all')?.addEventListener('click', () => {
+                const chks = cfResultado.querySelectorAll('.cf-g2-chk');
+                const allChecked = Array.from(chks).every(c => c.checked);
+                chks.forEach(c => { c.checked = !allChecked; });
+            });
+
+            document.getElementById('btn-cf-g3-resolvidos')?.addEventListener('click', () => {
+                cfResultado.querySelectorAll('.cf-g3-chk').forEach(c => {
+                    const p = pendenciasList.find(x => x.id === c.dataset.id);
+                    c.checked = Boolean(p && canonicalStatus(p.status) === 'Resolvido');
+                });
+            });
+
+            // Ação Grupo 1: Adicionar selecionados como Pendente
+            document.getElementById('btn-cf-g1-previa')?.addEventListener('click', () => {
+                const indices = Array.from(cfResultado.querySelectorAll('.cf-g1-chk:checked')).map(c => parseInt(c.dataset.idx, 10));
+                if (indices.length === 0) {
+                    setMsg('warn', 'Selecione ao menos 1 item no Grupo 1 para pré-visualizar a adição.');
+                    return;
+                }
+                const selecionados = indices.map(i => onlyCed[i]).filter(Boolean);
+                showConfirmPanel(`
+                    <h2 style="margin-top:0;">Prévia do Confronto CED PR — Adicionar ${selecionados.length} Pendência(s) como Pendente</h2>
+                    <p style="margin-top:0;"><strong>Igreja:</strong> ${escHtml(church.label)} (<code>${escHtml(lastConfronto.igrejaNome)}</code>)</p>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Competência</th><th>Apontamento</th><th class="num">Valor</th><th class="num">Qtd</th><th>Status Inicial</th></tr></thead>
+                            <tbody>
+                                ${selecionados.map(it => `
+                                    <tr>
+                                        <td class="nowrap">${escHtml(formatMes(it.competencia))}</td>
+                                        <td class="apontamento-cell">${escHtml(it.descricao)}</td>
+                                        <td class="num">${fmtBRL(it.valor)}</td>
+                                        <td class="num">${it.quantidade}</td>
+                                        <td>${statusBadgeHtml('Pendente')}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="actions-row">
+                        <button type="button" id="btn-conf-cf-add" class="btn-ok">Confirmar e Cadastrar ${selecionados.length} Item(ns)</button>
+                        <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                    </div>
+                `);
+                document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+                document.getElementById('btn-conf-cf-add').addEventListener('click', async (ev) => {
+                    const btn = ev.currentTarget;
+                    btn.disabled = true;
+                    btn.textContent = 'Cadastrando...';
+                    let count = 0;
+                    for (const it of selecionados) {
+                        const payload = {
+                            igreja: lastConfronto.igrejaNome,
+                            competencia: it.competencia,
+                            valor: parseNum(it.valor),
+                            quantidade: it.quantidade || 1,
+                            status: 'Pendente',
+                            descricao: it.descricao,
+                            ciente: false,
+                            cienteEm: null,
+                            cientePor: null,
+                            resposta: '',
+                            respostaEm: null,
+                            respostaPor: null,
+                            sec: false,
+                            criadoEm: serverTimestamp(),
+                            criadoPor: userInfo.email
+                        };
+                        const ref = await addDoc(collection(db, 'pendencias_contabeis'), payload);
+                        await registrarLog({
+                            modulo: 'pendencias_contabeis',
+                            acao: 'CRIAR',
+                            resumo: `[CONFRONTO CED PR] Cadastrou pendência para ${church.label} (${formatMes(it.competencia)}, ${fmtBRL(it.valor)}) — ${it.descricao.slice(0, 100)}`,
+                            detalhes: { origem: 'confronto_ced_pr', ...payload, criadoEm: new Date().toISOString() },
+                            docId: ref.id,
+                            usuario: logUser
+                        });
+                        count++;
+                    }
+                    closeConfirmPanel();
+                    await carregarTudo();
+                    setMsg('ok', `Confronto CED PR: ${count} nova(s) pendência(s) cadastrada(s) como Pendente.`);
+                });
+            });
+
+            // Helper para prévia de mudança de status nos Grupos 2 e 3
+            function abrirPreviaStatusConfronto(chkSelector, destinoStatus, tituloAcao) {
+                const ids = Array.from(cfResultado.querySelectorAll(`${chkSelector}:checked`)).map(c => c.dataset.id);
+                if (ids.length === 0) {
+                    setMsg('warn', 'Selecione ao menos 1 item para pré-visualizar a ação.');
+                    return;
+                }
+                const itens = pendenciasList.filter(p => ids.includes(p.id));
+                const alteraveis = itens.filter(p => canonicalStatus(p.status) !== destinoStatus);
+
+                showConfirmPanel(`
+                    <h2 style="margin-top:0;">Prévia do Confronto CED PR — ${escHtml(tituloAcao)}</h2>
+                    <p style="margin-top:0;"><strong>Igreja:</strong> ${escHtml(church.label)} · <strong>${alteraveis.length}</strong> de ${itens.length} item(ns) será(ão) alterado(s) para <strong>${escHtml(destinoStatus)}</strong>.</p>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>ID</th><th>Competência</th><th>Apontamento</th><th class="num">Valor</th><th>Status</th></tr></thead>
+                            <tbody>
+                                ${itens.map(p => {
+                                    const atual = canonicalStatus(p.status);
+                                    const same = atual === destinoStatus;
+                                    return `
+                                        <tr>
+                                            <td class="mono nowrap">${escHtml(p.id)}</td>
+                                            <td class="nowrap">${escHtml(formatMes(p.competencia))}</td>
+                                            <td class="apontamento-cell">${escHtml(p.descricao || '')}</td>
+                                            <td class="num">${fmtBRL(p.valor)}</td>
+                                            <td class="nowrap">${statusBadgeHtml(atual)} &rarr; ${same ? '<span class="muted">(sem mudança)</span>' : statusBadgeHtml(destinoStatus)}</td>
+                                        </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="actions-row">
+                        <button type="button" id="btn-conf-cf-status" class="btn-ok" ${alteraveis.length === 0 ? 'disabled' : ''}>Confirmar e Gravar (${alteraveis.length} itens)</button>
+                        <button type="button" id="btn-cancel-confirm">Cancelar</button>
+                    </div>
+                `);
+                document.getElementById('btn-cancel-confirm').addEventListener('click', closeConfirmPanel);
+                document.getElementById('btn-conf-cf-status').addEventListener('click', async (ev) => {
+                    const btn = ev.currentTarget;
+                    btn.disabled = true;
+                    btn.textContent = 'Gravando...';
+                    let count = 0;
+                    for (const p of alteraveis) {
+                        const atual = canonicalStatus(p.status);
+                        await updateDoc(doc(db, 'pendencias_contabeis', p.id), { status: destinoStatus });
+                        await registrarLog({
+                            modulo: 'pendencias_contabeis',
+                            acao: 'STATUS',
+                            resumo: `[CONFRONTO CED PR] Alterou status de ${church.label} (${formatMes(p.competencia)}, ${fmtBRL(p.valor)}) de ${atual} para ${destinoStatus}`,
+                            detalhes: {
+                                origem: 'confronto_ced_pr',
+                                igreja: p.igreja,
+                                competencia: p.competencia,
+                                descricao: p.descricao,
+                                valor: parseNum(p.valor),
+                                statusAnterior: atual,
+                                statusNovo: destinoStatus
+                            },
+                            docId: p.id,
+                            usuario: logUser
+                        });
+                        count++;
+                    }
+                    closeConfirmPanel();
+                    await carregarTudo();
+                    setMsg('ok', `Confronto CED PR: ${count} pendência(s) atualizada(s) para ${destinoStatus}.`);
+                });
+            }
+
+            document.getElementById('btn-cf-g2-previa')?.addEventListener('click', () => {
+                abrirPreviaStatusConfronto('.cf-g2-chk', 'Resolvido', 'Baixar Selecionados como Resolvido');
+            });
+            document.getElementById('btn-cf-g3-reabrir')?.addEventListener('click', () => {
+                abrirPreviaStatusConfronto('.cf-g3-chk', 'Pendente', 'Reabrir Pares Selecionados como Pendente');
+            });
+            document.getElementById('btn-cf-g3-aguardando')?.addEventListener('click', () => {
+                abrirPreviaStatusConfronto('.cf-g3-chk', 'Aguardando', 'Alterar Pares Selecionados para Aguardando');
+            });
+        }
+
+        document.getElementById('btn-analisar-confronto').addEventListener('click', executarAnaliseConfronto);
+        document.getElementById('btn-limpar-confronto').addEventListener('click', () => {
+            cfTexto.value = '';
+            cfArquivo.value = '';
+            lastConfronto = null;
+            renderResultadoConfronto();
+            closeConfirmPanel();
+        });
+
+        // Inicializar carga
+        await carregarTudo({ applyUrlFilters: true });
+    }
+}
+</script>
+</body>
+</html>
