@@ -5,8 +5,43 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Recibo PDF — Interface de IA (Região 655)</title>
     <link rel="stylesheet" href="styles/muse-lite.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <style>
+        /* Wrapper para permitir rolagem horizontal em telas estreitas sem deformar a folha de 794px */
+        .receipt-stage {
+            width: 100%;
+            overflow-x: auto;
+            padding: 8px 0 16px;
+        }
+
+        /* Padrão oficial do recibo (idêntico a recibosreg655.html / editarrecibos.html) */
+        .official-receipt {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            padding: 24px;
+            background: #ffffff;
+            width: 794px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            color: #1f2937;
+            box-sizing: border-box;
+            line-height: 1.4;
+        }
+        .official-receipt *,
+        .official-receipt *::before,
+        .official-receipt *::after {
+            box-sizing: border-box;
+        }
+        .official-receipt h1,
+        .official-receipt h2,
+        .official-receipt p {
+            margin: 0;
+            border: 0;
+            padding: 0;
+        }
+
+        /* Layout do recibo de débito manual (mantido intacto) */
         .receipt-sheet {
             max-width: 760px;
             margin: 12px auto;
@@ -56,6 +91,25 @@
             color: #475569;
             text-align: center;
         }
+
+        @media print {
+            body {
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #fff !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .receipt-stage {
+                overflow: visible !important;
+                padding: 0 !important;
+            }
+            .official-receipt {
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 16px !important;
+            }
+        }
     </style>
 </head>
 <body>
@@ -68,7 +122,9 @@
             <a href="muse-editarrecibos.html" class="btn">Voltar para Recibos</a>
         </div>
         <div id="pdf-status" class="alert alert-info no-print">Carregando dados do recibo...</div>
-        <div id="receipt-print-area" class="receipt-sheet hidden"></div>
+        <div class="receipt-stage">
+            <div id="receipt-print-area" class="hidden"></div>
+        </div>
     </main>
 </div>
 
@@ -95,29 +151,62 @@ if (userInfo) {
     const btnPdf = document.getElementById('btn-baixar-pdf');
 
     let pdfFilename = 'Recibo_Regiao655.pdf';
+    let isDebitoMode = false;
 
-    function dispararPdf() {
+    function waitImagesReady(container) {
+        const imgs = Array.from(container.querySelectorAll('img'));
+        return Promise.all(imgs.map(img => {
+            if (img.complete) return Promise.resolve();
+            return new Promise(resolve => {
+                img.addEventListener('load', resolve, { once: true });
+                img.addEventListener('error', resolve, { once: true });
+            });
+        }));
+    }
+
+    async function dispararPdf() {
         if (!window.html2pdf) {
             alert('Biblioteca html2pdf ainda carregando. Tente novamente.');
             return;
         }
-        const opt = {
-            margin: [10, 10, 10, 10],
-            filename: pdfFilename,
-            image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: { scale: 2, useCORS: true, scrollY: 0, scrollX: 0 },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        };
-        window.html2pdf().set(opt).from(areaEl).save();
+        btnPdf.disabled = true;
+        const oldLabel = btnPdf.textContent;
+        btnPdf.textContent = 'Gerando PDF...';
+        try {
+            await waitImagesReady(areaEl);
+            const opt = isDebitoMode
+                ? {
+                    margin: [10, 10, 10, 10],
+                    filename: pdfFilename,
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 2, useCORS: true, scrollY: 0, scrollX: 0 },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                }
+                : {
+                    margin: 0,
+                    filename: pdfFilename,
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 2, useCORS: true, scrollY: 0, scrollX: 0, windowWidth: 794 },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                    pagebreak: { mode: 'avoid-all' }
+                };
+            await window.html2pdf().set(opt).from(areaEl).save();
+        } finally {
+            btnPdf.disabled = false;
+            btnPdf.textContent = oldLabel;
+        }
     }
 
     btnPdf.addEventListener('click', dispararPdf);
 
     try {
-        const logoSrc = localStorage.getItem('customLogo') || './logo_recibo.png';
-        const sigSrc = localStorage.getItem('customSignature') || './assinatura.png';
+        const logoSrc = localStorage.getItem('customLogo') || 'logo_recibo.png';
+        const sigSrc = localStorage.getItem('customSignature') || 'assinatura.png';
 
         if (params.modo === 'debito' && params.pendenciaId) {
+            isDebitoMode = true;
+            areaEl.className = 'receipt-sheet hidden';
+
             // Recibo de quitação / pagamento parcial de débito manual
             const snapDeb = await getDoc(doc(db, 'pendencias_manuais', params.pendenciaId));
             if (!snapDeb.exists()) throw new Error('Débito manual não encontrado.');
@@ -198,12 +287,14 @@ if (userInfo) {
                 </div>
             `;
         } else {
+            isDebitoMode = false;
+            areaEl.className = 'official-receipt hidden';
+
             if (!params.id) throw new Error('Informe o parâmetro ?id=<docId> do recibo.');
             const snap = await getDoc(doc(db, 'recibos', params.id));
             if (!snap.exists()) throw new Error('Recibo não encontrado.');
             const r = snap.data();
 
-            // Se for um recibo de quitação e não veio modo=debito, ainda mostra todos os valores corretamente
             const isDetalhado = params.modo === 'detalhado';
             const safeDate = (r.referenceDate || 'SD').replace('/', '-');
             const cod = r.igrejaCodigo || 'UNID';
@@ -215,52 +306,98 @@ if (userInfo) {
                 ? (Number(r.otherValueParsed || 0) > 0 || Boolean(r.otherDesc))
                 : Number(r.otherValueParsed || 0) > 0;
 
+            const outrosBg = isDetalhado ? '#fef3c7' : '#f9fafb';
+            const outrosColor = isDetalhado ? 'color:#92400e;font-weight:700;' : '';
+            const rodapeCodigo = r.codigoRecibo ? ` · RECIBO ${escHtml(r.codigoRecibo)}` : '';
+
+            // Modelo oficial idêntico ao recibosreg655.html / editarrecibos.html
             areaEl.innerHTML = `
-                <div class="receipt-head">
-                    <img src="${escHtml(logoSrc)}" alt="Logo">
-                    <div style="text-align:right;">
-                        <div style="font-size:16px;font-weight:800;color:#1e3a8a;">RECIBO DE PAGAMENTO</div>
-                        <div style="font-size:12px;color:#475569;">Igreja do Evangelho Quadrangular — Região 655</div>
-                        ${r.codigoRecibo ? `<div style="font-size:12px;font-weight:700;">Nº ${escHtml(r.codigoRecibo)}</div>` : ''}
+                <div style="border:2px solid #1f2937;padding:24px;display:flex;flex-direction:column;position:relative;background:#ffffff;">
+                    <div style="display:flex;justify-content:center;align-items:center;gap:24px;margin-bottom:32px;">
+                        <img id="pdf-logo" src="${escHtml(logoSrc)}" alt="Logo IEQ" style="max-width:80px;max-height:80px;object-fit:contain;" onerror="this.style.display='none'">
+                        <div>
+                            <h1 style="font-size:28px;font-weight:700;color:#1e3a8a;text-transform:uppercase;line-height:1.1;">Igreja do Evangelho</h1>
+                            <h1 style="font-size:36px;font-weight:900;color:#1e3a8a;text-transform:uppercase;letter-spacing:0.05em;line-height:1.1;">Quadrangular</h1>
+                            <p style="color:#6b7280;font-weight:700;letter-spacing:0.1em;font-size:14px;margin-top:4px;border-top:2px solid #e5e7eb;padding-top:4px;display:inline-block;">REGIÃO 655</p>
+                        </div>
                     </div>
-                </div>
-                <div class="receipt-row"><span><strong>Data de Emissão</strong></span><span>${escHtml(r.dataEmissao || 'S/D')}</span></div>
-                <div class="receipt-row"><span><strong>Referência</strong></span><span>${escHtml(formatReferenceExtenso(r.referenceDate))}</span></div>
-                <div class="receipt-row"><span><strong>Igreja</strong></span><span><strong>${escHtml(r.igrejaFormatada || r.igrejaNome || 'Não informada')}</strong></span></div>
-                <div class="receipt-row"><span><strong>Pastor</strong></span><span>${escHtml(r.pastor || 'Não informado')}</span></div>
-                <div class="receipt-row"><span>Subtotal Entradas</span><span>${fmtBRL(r.incomeValue)}</span></div>
-                <div class="receipt-row"><span>Taxa Regional (4%)</span><span>${fmtBRL(r.regionalTax)}</span></div>
-                <div class="receipt-row"><span>Taxa Coordenadoria</span><span>${Number(r.coordinatorFeeParsed || 0) > 0 ? fmtBRL(r.coordinatorFeeParsed) : 'Isento'}</span></div>
-                <div class="receipt-row"><span>Seguro de Vida (${Number(r.insuranceCount || 0)})</span><span>${fmtBRL(r.insuranceTotal)}</span></div>
-                ${mostrarOutros ? `
-                    <div class="receipt-row ${isDetalhado ? 'outros-destaque' : ''}">
-                        <span>Outros (${escHtml(r.otherDesc || 'Lançamentos Extras')})</span>
-                        <span>${fmtBRL(r.otherValueParsed)}</span>
+
+                    <h2 style="text-align:center;font-size:22px;font-weight:900;border-bottom:3px solid #f3f4f6;padding-bottom:16px;margin-bottom:24px;text-transform:uppercase;color:#1f2937;">Recibo</h2>
+
+                    <div style="flex:1;font-size:15px;">
+                        <div style="display:grid;grid-template-columns:160px 1fr;margin-bottom:12px;">
+                            <span style="font-weight:700;color:#6b7280;text-transform:uppercase;font-size:12px;">Data Emissão</span>
+                            <span>${escHtml(r.dataEmissao || 'S/D')}</span>
+                        </div>
+                        <div style="display:grid;grid-template-columns:160px 1fr;margin-bottom:12px;">
+                            <span style="font-weight:700;color:#6b7280;text-transform:uppercase;font-size:12px;">Referência</span>
+                            <span>${escHtml(formatReferenceExtenso(r.referenceDate))}</span>
+                        </div>
+                        <div style="display:grid;grid-template-columns:160px 1fr;margin-bottom:12px;">
+                            <span style="font-weight:700;color:#6b7280;text-transform:uppercase;font-size:12px;">Igreja</span>
+                            <span style="font-weight:700;">${escHtml(r.igrejaFormatada || r.igrejaNome || 'Não informada')}</span>
+                        </div>
+                        <div style="display:grid;grid-template-columns:160px 1fr;margin-bottom:24px;">
+                            <span style="font-weight:700;color:#6b7280;text-transform:uppercase;font-size:12px;">Pastor</span>
+                            <span>${escHtml(r.pastor || 'Não informado')}</span>
+                        </div>
+
+                        <hr style="border:0;border-top:1px dashed #d1d5db;margin:0 0 16px 0;">
+
+                        <div style="display:flex;padding:6px 8px;background:#f9fafb;margin-bottom:4px;">
+                            <span>Subtotal Entradas</span>
+                            <span style="font-family:monospace;font-weight:700;margin-left:auto;">${fmtBRL(r.incomeValue)}</span>
+                        </div>
+                        <div style="display:flex;padding:6px 8px;margin-bottom:4px;">
+                            <span>Taxa Regional (4%)</span>
+                            <span style="font-family:monospace;font-weight:700;margin-left:auto;">${fmtBRL(r.regionalTax)}</span>
+                        </div>
+                        <div style="display:flex;padding:6px 8px;background:#f9fafb;margin-bottom:4px;">
+                            <span>Taxa Coordenadoria</span>
+                            <span style="font-family:monospace;font-weight:700;margin-left:auto;">${fmtBRL(r.coordinatorFeeParsed)}</span>
+                        </div>
+                        <div style="display:flex;padding:6px 8px;margin-bottom:4px;">
+                            <span>Seguro de Vida (${Number(r.insuranceCount || 0)})</span>
+                            <span style="font-family:monospace;font-weight:700;margin-left:auto;">${fmtBRL(r.insuranceTotal)}</span>
+                        </div>
+                        ${mostrarOutros ? `
+                        <div style="display:flex;padding:6px 8px;background:${outrosBg};margin-bottom:4px;${outrosColor}">
+                            <span>Outros (${escHtml(r.otherDesc || '')})</span>
+                            <span style="font-family:monospace;font-weight:700;margin-left:auto;">${fmtBRL(r.otherValueParsed)}</span>
+                        </div>
+                        ` : ''}
+
+                        <div style="margin-top:24px;background:#111827;color:#ffffff;padding:16px;border-radius:8px;display:flex;flex-direction:column;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <span style="font-weight:700;text-transform:uppercase;font-size:14px;">Total Pago</span>
+                                <span style="font-size:24px;font-weight:900;font-family:monospace;">${fmtBRL(r.total)}</span>
+                            </div>
+                            <div style="font-size:11px;color:#9ca3af;margin-top:8px;border-top:1px solid #374151;padding-top:8px;text-align:right;font-style:italic;text-transform:uppercase;">${escHtml(numeroPorExtenso(r.total))}</div>
+                        </div>
                     </div>
-                ` : ''}
 
-                <div class="receipt-total-box">
-                    <div class="receipt-row" style="border:0;font-size:16px;">
-                        <span><strong>TOTAL PAGO</strong></span>
-                        <strong>${fmtBRL(r.total)}</strong>
+                    <div style="margin-top:88px;display:flex;justify-content:flex-end;">
+                        <div style="text-align:center;min-width:280px;position:relative;">
+                            <div style="position:absolute;top:-64px;left:0;right:0;display:flex;justify-content:center;">
+                                <img id="pdf-assinatura" src="${escHtml(sigSrc)}" alt="Assinatura" style="height:80px;object-fit:contain;mix-blend-mode:multiply;opacity:0.9;" onerror="this.style.display='none';document.getElementById('pdf-assinatura-texto').style.display='block';">
+                            </div>
+                            <div id="pdf-assinatura-texto" style="position:absolute;top:-56px;left:0;right:0;font-size:48px;color:#1e3a8a;opacity:0.9;display:none;font-family:cursive;">Eduardo Silva</div>
+                            <div style="border-top:2px solid #1f2937;padding-top:8px;margin-top:16px;">
+                                <p style="font-weight:700;text-transform:uppercase;font-size:13px;color:#1f2937;">Pr. Eduardo Silva</p>
+                                <p style="font-size:11px;color:#9ca3af;text-transform:uppercase;">${isDetalhado ? 'Superintendência Região 655' : 'Região 655'}</p>
+                            </div>
+                        </div>
                     </div>
-                    <div style="font-size:12px;color:#475569;padding:0 8px;">(${escHtml(numeroPorExtenso(r.total))})</div>
-                </div>
 
-                <div class="receipt-sig">
-                    <img src="${escHtml(sigSrc)}" alt="Assinatura">
-                    <div class="receipt-sig-line"></div>
-                    <div style="font-weight:700;">PR. EDUARDO SILVA</div>
-                    <div style="font-size:11px;color:#475569;">${isDetalhado ? 'Superintendência Região 655' : 'Região 655'}</div>
-                </div>
-
-                <div class="receipt-footer">
-                    Documento gerado eletronicamente - IEQ REG655${r.codigoRecibo ? ` · ${escHtml(r.codigoRecibo)}` : ''}
+                    <div style="margin-top:20px;text-align:center;font-size:10px;color:#9ca3af;text-transform:uppercase;">
+                        Documento gerado eletronicamente - IEQ REG655${rodapeCodigo}
+                    </div>
                 </div>
             `;
         }
 
         areaEl.classList.remove('hidden');
+        await waitImagesReady(areaEl);
         btnPdf.disabled = false;
         statusEl.className = 'alert alert-ok no-print';
         statusEl.textContent = `Recibo pronto (${pdfFilename}). Clique em "Baixar PDF" ou "Imprimir".`;
