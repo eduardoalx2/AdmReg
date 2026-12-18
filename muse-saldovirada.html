@@ -28,12 +28,13 @@
                     <input id="s-pastor" type="text" readonly placeholder="Selecione a igreja">
                 </div>
                 <div class="field">
-                    <label for="s-periodo">Período *</label>
+                    <label for="s-periodo">Mês de Referência *</label>
                     <select id="s-periodo" required>
-                        <option value="">Selecione o período...</option>
+                        <option value="">Selecione o mês de referência...</option>
                     </select>
                 </div>
             </div>
+            <div id="aviso-data-caixa" class="alert alert-err hidden" style="margin-top:8px;margin-bottom:0;"></div>
 
             <h3>Entradas e Saldos (R$)</h3>
             <div class="form-grid">
@@ -105,21 +106,31 @@ import { registrarLog } from './js/logger.js';
 import { collection, getDocs, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
 
 const PERIODOS = [
-    'Dezembro/25 ➔ Janeiro/26',
-    'Janeiro/26 ➔ Fevereiro/26',
-    'Fevereiro/26 ➔ Março/26',
-    'Março/26 ➔ Abril/26',
-    'Abril/26 ➔ Maio/26',
-    'Maio/26 ➔ Junho/26',
-    'Junho/26 ➔ Julho/26',
-    'Julho/26 ➔ Agosto/26',
-    'Agosto/26 ➔ Setembro/26',
-    'Setembro/26 ➔ Outubro/26',
-    'Outubro/26 ➔ Novembro/26',
-    'Novembro/26 ➔ Dezembro/26',
-    'Dezembro/26 ➔ Janeiro/27',
-    'Janeiro/27 ➔ Fevereiro/27'
+    'Dezembro/2026',
+    'Janeiro/2027',
+    'Fevereiro/2027',
+    'Março/2027',
+    'Abril/2027',
+    'Maio/2027',
+    'Junho/2027',
+    'Julho/2027',
+    'Agosto/2027',
+    'Setembro/2027',
+    'Outubro/2027',
+    'Novembro/2027',
+    'Dezembro/2027'
 ];
+
+function getUltimoDiaMesBR(label) {
+    const chave = labelToChave(label);
+    if (!chave) return '';
+    const [yyyyStr, mmStr] = chave.split('-');
+    const yyyy = parseInt(yyyyStr, 10);
+    const mm = parseInt(mmStr, 10);
+    if (isNaN(yyyy) || isNaN(mm)) return '';
+    const ultimoDia = new Date(yyyy, mm, 0).getDate();
+    return `${String(ultimoDia).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yyyy}`;
+}
 
 const userInfo = await initMusePage({
     currentHref: 'muse-saldovirada.html',
@@ -142,9 +153,43 @@ if (userInfo) {
     const chkConf = document.getElementById('s-confirmacao');
     const previewEl = document.getElementById('preview-saldo');
     const btnSalvar = document.getElementById('btn-salvar');
+    const avisoDataCaixa = document.getElementById('aviso-data-caixa');
 
-    selPeriodo.innerHTML = '<option value="">Selecione o período...</option>' +
+    let dateNoticeConfirmed = false;
+
+    selPeriodo.innerHTML = '<option value="">Selecione o mês de referência...</option>' +
         PERIODOS.map(p => `<option value="${escHtml(p)}">${escHtml(p)}</option>`).join('');
+
+    function renderAvisoDataCaixa() {
+        const periodo = selPeriodo.value;
+        const ultimoDia = getUltimoDiaMesBR(periodo);
+        if (!periodo || !ultimoDia) {
+            avisoDataCaixa.classList.add('hidden');
+            avisoDataCaixa.innerHTML = '';
+            return;
+        }
+        avisoDataCaixa.classList.remove('hidden');
+        if (!dateNoticeConfirmed) {
+            avisoDataCaixa.className = 'alert alert-err';
+            avisoDataCaixa.innerHTML = `
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+                    <span><strong>IMPORTANTE:</strong> Este saldo deve ser informado de acordo com o valor em caixa na data de: <strong>${escHtml(ultimoDia)}</strong>.</span>
+                    <button type="button" id="btn-entendi-data" class="btn-danger btn-sm">Entendi</button>
+                </div>
+            `;
+            document.getElementById('btn-entendi-data')?.addEventListener('click', () => {
+                dateNoticeConfirmed = true;
+                renderAvisoDataCaixa();
+                updatePreview();
+            });
+        } else {
+            avisoDataCaixa.className = 'alert alert-err';
+            avisoDataCaixa.style.opacity = '0.88';
+            avisoDataCaixa.innerHTML = `
+                <span><strong>Entendido</strong> — valor em caixa referente à data de <strong>${escHtml(ultimoDia)}</strong>.</span>
+            `;
+        }
+    }
 
     let churches = [];
 
@@ -255,11 +300,12 @@ if (userInfo) {
         const ch = getSelectedChurch();
         inpPastor.value = ch ? ch.pastor : '';
         const p = buildPayload();
+        const ultimoDia = getUltimoDiaMesBR(p.periodo);
         previewEl.innerHTML = `
             <table>
                 <tbody>
                     <tr><th>Igreja</th><td>${escHtml(p.igrejaFormatada || '—')}</td><th>Pastor</th><td>${escHtml(p.pastor)}</td></tr>
-                    <tr><th>Período</th><td>${escHtml(p.periodo || '—')}</td><th>Chave / Ref.</th><td>${escHtml(p.periodoChave || '—')} (${escHtml(p.mesReferencia)})</td></tr>
+                    <tr><th>Mês de Referência</th><td>${escHtml(p.periodo || '—')}${ultimoDia ? ` (caixa em ${escHtml(ultimoDia)}${dateNoticeConfirmed ? ' · Entendido' : ' · pendente confirmar "Entendi"'})` : ''}</td><th>Chave / Ref.</th><td>${escHtml(p.periodoChave || '—')} (${escHtml(p.mesReferencia)})</td></tr>
                     <tr><th>Entradas Taxadas</th><td class="num">${fmtBRL(p.entradasTaxadas)}</td><th>Missões</th><td class="num">${fmtBRL(p.missoes)}</td></tr>
                     <tr><th>Total Entradas</th><td class="num"><strong>${fmtBRL(p.totalEntradas)}</strong></td><th>Saldo Banco / Dinheiro</th><td class="num">${fmtBRL(p.saldoBanco)} / ${fmtBRL(p.saldoDinheiro)}</td></tr>
                     <tr><th>Saldo Total</th><td class="num"><strong>${fmtBRL(p.saldoTotal)}</strong></td><th>Ceia / Batismos / Células</th><td class="num">${p.santaCeia} / ${p.batismos} / ${p.celulas}</td></tr>
@@ -268,15 +314,25 @@ if (userInfo) {
         `;
     }
 
-    [selIgreja, selPeriodo, inpTaxadas, inpMissoes, inpBanco, inpDinheiro, inpCeia, inpBatismos, inpCelulas, chkConf].forEach(el => {
+    selPeriodo.addEventListener('change', () => {
+        dateNoticeConfirmed = false;
+        avisoDataCaixa.style.opacity = '';
+        renderAvisoDataCaixa();
+        updatePreview();
+    });
+
+    [selIgreja, inpTaxadas, inpMissoes, inpBanco, inpDinheiro, inpCeia, inpBatismos, inpCelulas, chkConf].forEach(el => {
         el.addEventListener('input', updatePreview);
         el.addEventListener('change', updatePreview);
     });
+    renderAvisoDataCaixa();
     updatePreview();
 
     document.getElementById('btn-limpar').addEventListener('click', () => {
         if (!userIgrejaLock) selIgreja.value = '';
         selPeriodo.value = '';
+        dateNoticeConfirmed = false;
+        avisoDataCaixa.style.opacity = '';
         inpTaxadas.value = '';
         inpMissoes.value = '';
         inpBanco.value = '';
@@ -285,6 +341,7 @@ if (userInfo) {
         inpBatismos.value = '';
         inpCelulas.value = '';
         chkConf.checked = false;
+        renderAvisoDataCaixa();
         updatePreview();
     });
 
@@ -294,6 +351,11 @@ if (userInfo) {
         if (!ch || !selPeriodo.value || inpTaxadas.value === '' || inpMissoes.value === '' || inpCeia.value === '' || inpBatismos.value === '' || inpCelulas.value === '' || !chkConf.checked) {
             msgBox.className = 'alert alert-err';
             msgBox.textContent = 'Preencha todos os campos obrigatórios (*) e marque a confirmação.';
+            return;
+        }
+        if (!dateNoticeConfirmed) {
+            msgBox.className = 'alert alert-err';
+            msgBox.textContent = 'Confirme o aviso de data do Mês de Referência clicando no botão "Entendi" antes de gravar.';
             return;
         }
 

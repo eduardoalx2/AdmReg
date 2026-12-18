@@ -134,6 +134,17 @@
             return (mm && !isNaN(yyyy)) ? `${yyyy}-${mm}` : null;
         }
 
+        function getUltimoDiaMesBR(label) {
+            const chave = labelToChave(label);
+            if (!chave) return '';
+            const [yyyyStr, mmStr] = chave.split('-');
+            const yyyy = parseInt(yyyyStr, 10);
+            const mm = parseInt(mmStr, 10);
+            if (isNaN(yyyy) || isNaN(mm)) return '';
+            const ultimoDia = new Date(yyyy, mm, 0).getDate();
+            return `${String(ultimoDia).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yyyy}`;
+        }
+
         const App = () => {
             const churchLocked = !!localStorage.getItem('userIgreja');
             const [churches, setChurches] = useState([]);
@@ -191,14 +202,16 @@
             }, [churches]);
 
             const periods = [
-                "Dezembro/25 ➔ Janeiro/26", "Janeiro/26 ➔ Fevereiro/26", "Fevereiro/26 ➔ Março/26",
-                "Março/26 ➔ Abril/26", "Abril/26 ➔ Maio/26", "Maio/26 ➔ Junho/26",
-                "Junho/26 ➔ Julho/26", "Julho/26 ➔ Agosto/26", "Agosto/26 ➔ Setembro/26",
-                "Setembro/26 ➔ Outubro/26", "Outubro/26 ➔ Novembro/26", "Novembro/26 ➔ Dezembro/26"
+                "Dezembro/2026",
+                "Janeiro/2027", "Fevereiro/2027", "Março/2027",
+                "Abril/2027", "Maio/2027", "Junho/2027",
+                "Julho/2027", "Agosto/2027", "Setembro/2027",
+                "Outubro/2027", "Novembro/2027", "Dezembro/2027"
             ];
 
             const [selectedChurchCode, setSelectedChurchCode] = useState('');
             const [selectedPeriod, setSelectedPeriod] = useState('');
+            const [dateNoticeConfirmed, setDateNoticeConfirmed] = useState(false);
             const [incomeTaxed, setIncomeTaxed] = useState('');
             const [incomeMissions, setIncomeMissions] = useState('');
             const [balanceBank, setBalanceBank] = useState('');
@@ -223,11 +236,18 @@
             const totalIncome = useMemo(() => (parseFloat(incomeTaxed) || 0) + (parseFloat(incomeMissions) || 0), [incomeTaxed, incomeMissions]);
             const totalBalance = useMemo(() => (parseFloat(balanceBank) || 0) + (parseFloat(balanceCash) || 0), [balanceBank, balanceCash]);
             const selectedChurch = churches.find(c => c.code === selectedChurchCode);
+            const lastDayOfMonthBR = useMemo(() => getUltimoDiaMesBR(selectedPeriod), [selectedPeriod]);
+
+            const handlePeriodChange = (val) => {
+                setSelectedPeriod(val);
+                setDateNoticeConfirmed(false);
+            };
 
             const isFormValid = useMemo(() => {
                 return (
                     selectedChurchCode !== '' &&
                     selectedPeriod !== '' &&
+                    dateNoticeConfirmed === true &&
                     incomeTaxed !== '' &&
                     incomeMissions !== '' &&
                     santaCeia !== '' &&
@@ -235,12 +255,12 @@
                     celulas !== '' &&
                     isConfirmed === true
                 );
-            }, [selectedChurchCode, selectedPeriod, incomeTaxed, incomeMissions, santaCeia, batismos, celulas, isConfirmed]);
+            }, [selectedChurchCode, selectedPeriod, dateNoticeConfirmed, incomeTaxed, incomeMissions, santaCeia, batismos, celulas, isConfirmed]);
 
             const formatCurrency = (val) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
 
             const resetForm = () => {
-                setSelectedChurchCode(''); setSelectedPeriod(''); setIncomeTaxed(''); setIncomeMissions(''); setBalanceBank(''); setBalanceCash('');
+                setSelectedChurchCode(''); setSelectedPeriod(''); setDateNoticeConfirmed(false); setIncomeTaxed(''); setIncomeMissions(''); setBalanceBank(''); setBalanceCash('');
                 setSantaCeia(''); setBatismos(''); setCelulas('');
                 setIsConfirmed(false); setShowSuccess(false); setShowPreview(false);
             };
@@ -342,11 +362,38 @@
                                     {selectedChurch && <p className="mt-2 text-sm font-medium text-blue-600">Pastor: {selectedChurch.pastor}</p>}
                                 </div>
                                 <div>
-                                    <label className="text-xs font-bold text-slate-500 uppercase">Período <span className="text-red-500">*</span></label>
-                                    <select className="w-full p-3 bg-slate-50 border rounded-xl outline-none input-focus appearance-none" value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)}>
-                                        <option value="">Selecione o período...</option>
+                                    <label className="text-xs font-bold text-slate-500 uppercase">Mês de Referência <span className="text-red-500">*</span></label>
+                                    <select className="w-full p-3 bg-slate-50 border rounded-xl outline-none input-focus appearance-none" value={selectedPeriod} onChange={(e) => handlePeriodChange(e.target.value)}>
+                                        <option value="">Selecione o mês de referência...</option>
                                         {periods.map(p => <option key={p} value={p}>{p}</option>)}
                                     </select>
+                                    {selectedPeriod && lastDayOfMonthBR && (
+                                        !dateNoticeConfirmed ? (
+                                            <div className="mt-2.5 p-3 bg-red-50 border border-red-300 rounded-xl text-red-800 space-y-2">
+                                                <div className="flex items-start gap-2 text-xs leading-relaxed">
+                                                    <Icon name="alert-circle" size={16} className="text-red-600 shrink-0 mt-0.5" />
+                                                    <div>
+                                                        <span className="font-extrabold uppercase tracking-wide text-red-700">Importante: </span>
+                                                        Este saldo deve ser informado de acordo com o valor em caixa na data de: <strong className="text-red-900 underline">{lastDayOfMonthBR}</strong>.
+                                                    </div>
+                                                </div>
+                                                <div className="flex justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDateNoticeConfirmed(true)}
+                                                        className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg transition-colors"
+                                                    >
+                                                        Entendi
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="mt-2 px-3 py-2 bg-red-50/60 border border-red-200 rounded-xl text-red-800 text-xs flex items-center gap-1.5">
+                                                <Icon name="check-circle-2" size={14} className="text-red-600 shrink-0" />
+                                                <span><strong>Entendido</strong> — valor em caixa referente à data de <strong>{lastDayOfMonthBR}</strong>.</span>
+                                            </div>
+                                        )
+                                    )}
                                 </div>
                             </section>
 
@@ -401,7 +448,11 @@
                                     <Icon name="eye" /> Ver Resumo e Enviar
                                 </button>
                                 {!isFormValid && (
-                                    <p className="text-center text-[10px] text-slate-400 font-medium">* Preencha os campos obrigatórios (marcados com *) para continuar.</p>
+                                    <p className="text-center text-[10px] text-slate-400 font-medium">
+                                        {selectedPeriod && !dateNoticeConfirmed
+                                            ? '* Clique em "Entendi" no aviso de data do Mês de Referência e preencha os campos obrigatórios (*) para continuar.'
+                                            : '* Preencha os campos obrigatórios (marcados com *) para continuar.'}
+                                    </p>
                                 )}
                             </section>
                         </div>
